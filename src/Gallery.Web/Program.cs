@@ -81,8 +81,11 @@ if (generated is not null)
     app.Logger.LogWarning("=== Initial admin password: {Password} ===", generated);
 
 // Every request except a page's own status polls means someone is using the gallery. Idle-only work waits for quiet.
+// First, so everything after it (logs, HTTPS redirect, the sign-in cookie) sees the browser rather than the proxy.
+app.UseForwardedHeaders(ProxyHeaders.Options(options, app.Logger));
 var activity = app.Services.GetRequiredService<ActivityMonitor>();
 app.Use((ctx, next) => { if (!ActivityMonitor.IsPoll(ctx.Request.Path.Value)) activity.Seen(); return next(ctx); });
+app.UseWhen(ctx => HttpMethods.IsPost(ctx.Request.Method) && ctx.Request.Path == "/api/upload", b => b.Use(UploadEndpoints.LogRequestAsync));
 if (options.Https.RedirectHttp) app.UseHttpsRedirection();
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions
@@ -102,6 +105,7 @@ AssetEndpoints.Map(app);
 CollageEndpoints.Map(app);
 AlbumEndpoints.Map(app);
 AdminEndpoints.Map(app);
+UploadEndpoints.Map(app);
 DevelopEndpoints.Map(app);
 DevelopEndpoints.MapExports(app);
 RecipeEndpoints.Map(app);

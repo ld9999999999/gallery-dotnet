@@ -93,9 +93,56 @@ winget install Microsoft.DotNet.SDK.10
 winget install Gyan.FFmpeg
 ```
 
-On Windows, libheif and LibRaw have no simple installer. If you want them, download the programs and set
-their paths with `Gallery:HeifDecPath`, `Gallery:HeifInfoPath`, `Gallery:DcrawEmuPath` and
-`Gallery:RawIdentifyPath`.
+#### libheif and LibRaw on Windows
+
+These two libraries don't come with a Windows installer so they need
+to be downloaded and extracted manually. Get them from:
+
+**LibRaw** publishes official Windows builds. On [libraw.org/download](https://www.libraw.org/download),
+download **LibRaw-*version*-Win64.zip** for the latest release. Unzip it somewhere that won't
+change, for example `C:\tools\libraw`. They also need the Microsoft Visual C++ runtime;
+if they report a missing `MSVCP140.dll` or `VCRUNTIME140.dll`, install it with `winget
+install Microsoft.VCRedist.2015+.x64`.
+
+**libheif** doesn't publish Windows programs. Its own Windows instructions (vcpkg) build only the
+library, not the programs `heif-dec` and `heif-info`. [MSYS2](https://www.msys2.org) provides the
+programs together with the HEVC decoder they need. Install it with:
+
+1. Install MSYS2: `winget install MSYS2.MSYS2` (or use the installer from msys2.org).
+2. Open **MSYS2 UCRT64** from the Start menu and run:
+
+   ```bash
+   pacman -S mingw-w64-ucrt-x86_64-libheif
+   ```
+
+   The programs land in `C:\msys64\ucrt64\bin`. `pacman -Syu` updates them later. On an ARM64 PC,
+   use **MSYS2 CLANGARM64** and `mingw-w64-clang-aarch64-libheif`; the folder is then
+   `C:\msys64\clangarm64\bin`.
+
+MSYS2 has LibRaw too (`pacman -S mingw-w64-ucrt-x86_64-libraw`), if you'd rather get both from one place.
+
+**Let Gallery find them.** The simplest way, which works for the web server and the desktop app, is to
+add both folders to your `PATH` (in PowerShell or system settings), then open a new terminal or
+restart Gallery.  Alternatively, enter each program's full path in the desktop app's **Settings** tab, or in the web
+server's settings as shown below.
+
+```powershell
+$p = [Environment]::GetEnvironmentVariable('Path', 'User')
+[Environment]::SetEnvironmentVariable('Path', "$p;C:\msys64\ucrt64\bin;C:\Tools\LibRaw\bin", 'User')
+```
+
+The web server's full paths go in `appsettings.json`:
+
+```json
+"Gallery": {
+  "HeifDecPath": "C:\\msys64\\ucrt64\\bin\\heif-dec.exe",
+  "HeifInfoPath": "C:\\msys64\\ucrt64\\bin\\heif-info.exe",
+  "DcrawEmuPath": "C:\\Tools\\LibRaw\\bin\\dcraw_emu.exe",
+  "RawIdentifyPath": "C:\\Tools\\LibRaw\\bin\\raw-identify.exe"
+}
+```
+
+When libheif is found, the web server's log says `HEIC photos are decoded with libheif` at start.
 
 The browser photo editor is built as a WASM application. You will need to install `wasm-tools` to
 build it (`sudo` might be needed on macOS and Linux if dotnet is not in your home directory):
@@ -339,6 +386,18 @@ Notes:
 - For the standard port 443, use `--Urls="http://0.0.0.0:80;https://0.0.0.0:443"`. On Linux, ports below
   1024 need extra rights, so it is often simpler to keep 5443 and forward 443 to it in your router.
 
+### Behind a reverse proxy (nginx or Caddy)
+
+A reverse proxy such as nginx or Caddy can handle HTTPS instead, and pass requests to Gallery over
+plain `http://127.0.0.1:5080`. Have it send the `X-Forwarded-For` and `X-Forwarded-Proto` headers
+(nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` and
+`proxy_set_header X-Forwarded-Proto $scheme;`).
+
+Gallery will trust these headers only from a proxy on the same machine. If you run the proxy
+on another machine, then set `Gallery:TrustedProxies:0=192.168.1.5`.
+
+If uploads fail, check if large uploads has been set in the proxy: see [Upload](#upload).
+
 ## Run it as a desktop app
 
 From the source folder:
@@ -359,14 +418,20 @@ The **Settings** tab has:
 - **Source folders**: add, untick to pause, or remove. A new folder is scanned straight away.
 - **Scan**: scan now, cancel, and generate missing thumbnails.
 - **Folder for transcodes and edits**: empty means `{library}/derived`.
-- **Library folder** and the **ffmpeg / ffprobe** paths. **Apply and reopen library** opens the library in
-  the new folder, creating it if needed.
+- **Library folder** and the paths of **ffmpeg / ffprobe**, **heif-dec / heif-info** (libheif) and
+  **dcraw_emu / raw-identify** (LibRaw). Leave a name as it is if the program is on the `PATH`.
+  **Apply and reopen library** opens the library with them, creating it if needed.
 - **Faces**: turn face finding on and download the models.
+- **Uploads**: the upload folder and the year/month option, as in the web app (see [Upload](#upload)).
+
+**Upload…** (top right) copies files or a whole folder from this computer into the upload folder; you
+can also drop files and folders on the window. The first time, it asks for the upload folder. Progress
+and the result show in the status bar, with **Stop** while it runs.
 
 Notes:
 
 - The library (database and thumbnails) is in `~/.gallery` by default.
-- The app keeps its own settings (library folder, ffmpeg paths, thumbnail size and zoom) in a file
+- The app keeps its own settings (library folder, tool paths, thumbnail size and zoom) in a file
   called `desktop.json`: `~/Library/Application Support/Gallery` on macOS, `~/.local/share/Gallery` on
   Linux and `%LOCALAPPDATA%\Gallery` on Windows.
 - Videos and audio open in your default player. **Show in folder** reveals the file on disk.
@@ -506,12 +571,43 @@ Select up to 9 photos and press **Collage…** in the selection bar (web). Galle
 cropping, and **Rearrange** shows other layouts. Set the width, the gap between photos, the background
 colour and a border. **Download** will output a JPEG version, up to 10000 pixels wide.
 
+### Upload
+
+Admins can add photos, videos and audio with **Upload** in the top bar (**+**
+on a phone). On a computer you can also drop files or whole folders anywhere on the page. The desktop
+app has the same function, with **Upload…** (see [Run it as a desktop app](#run-it-as-a-desktop-app)).
+
+- First set an **Upload folder** in **Admin → Settings**. It must be outside the data folder. Gallery
+  will add it to the source folders, so uploads become ordinary library files.
+- With **Put uploads in a folder for the year and month** (on by default), each file goes in
+  `YYYY/MM` by the date it was taken.
+- A file already in the gallery is skipped. A different file with a name already used is
+  saved as `name.2.jpg`.
+- Don't close the page until uploads have finished.
+- **Behind a reverse proxy**, allow large uploads, otherwise any file over the proxy's limit fails.
+  For nginx the limit is 1MB, so add this beside `location /`:
+
+  ```nginx
+  location /api/upload {
+      proxy_pass http://127.0.0.1:5080;    # the same address as location /
+      proxy_set_header Host $host;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto $scheme;
+      client_max_body_size 0;              # no size limit
+      proxy_request_buffering off;         # pass files straight through, not via nginx's temp folder
+      proxy_read_timeout 300s;             # time for Gallery to read a large video before it answers
+  }
+  ```
+
+  Gallery logs a `Receiving ...` line for every upload detected. If none appears, the proxy has
+  stopped it.
+
 ### Admin pages (web)
 
 | Page | What it is for |
 | --- | --- |
 | **Sources & scan** | Add or remove folders, start or cancel a scan, generate missing thumbnails |
-| **Settings** | Viewer password, transcode options, the `derived` folder |
+| **Settings** | Viewer password, transcode options, the `derived` folder, the upload folder |
 | **Albums** | Regenerate folder albums, remove empty albums |
 | **Faces** | Turn faces on or off, choose and download a model pack, search photos again |
 | **Transcodes** | Video conversions in progress |
@@ -537,6 +633,7 @@ default. The most useful ones:
 | `Faces:ModelsDir` | Where the face models are kept (default `{DataDir}/models/faces`) |
 | `Faces:Workers` | Threads used to find faces (default: half the processor cores) |
 | `ProgressLogSeconds` | How often progress is logged (default 5; `0` turns it off) |
+| `TrustedProxies:0`, … | A reverse proxy on another machine, or a network, whose forwarded headers are believed. See [Behind a reverse proxy](#behind-a-reverse-proxy) |
 
 Changes made in **Admin → Faces** override `Faces:Enabled` and `Faces:Pack`.
 
@@ -548,7 +645,8 @@ Other start options:
 ## Summary
 
 - **Your files are safe.** Gallery only reads your folders and writes thumbnails, converted videos and
-  edits to the data folder. If that folder sits inside a source folder, scans skip it.
+  edits to the data folder. If that folder sits inside a source folder, scans skip it. The only files
+  it adds to your folders are uploads, in the upload folder.
 - **Deleted and moved files.** While Gallery runs, deleted files leave the gallery within a few seconds.
   Files moved or renamed inside a source folder keep their tags and albums. Files deleted while Gallery
   was off are detected at restart.

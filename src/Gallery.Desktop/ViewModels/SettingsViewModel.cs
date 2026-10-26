@@ -10,7 +10,7 @@ namespace Gallery.Desktop.ViewModels;
 
 /// <summary>
 /// The settings view. Every folder can be typed or chosen in the system dialog. The source folders and the folder for
-/// transcodes and edits are saved in the library at once. The library folder and the ffmpeg paths take effect when the
+/// transcodes and edits are saved in the library at once. The library folder and the tools' paths take effect when the
 /// library is opened again.
 /// </summary>
 public sealed partial class SettingsViewModel : ViewModelBase
@@ -23,6 +23,10 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _dataDir = main.Settings.DataDir;
         _ffmpegPath = main.Settings.FfmpegPath;
         _ffprobePath = main.Settings.FfprobePath;
+        _heifDecPath = main.Settings.HeifDecPath;
+        _heifInfoPath = main.Settings.HeifInfoPath;
+        _dcrawEmuPath = main.Settings.DcrawEmuPath;
+        _rawIdentifyPath = main.Settings.RawIdentifyPath;
     }
 
     public ObservableCollection<SourceEntryViewModel> Sources { get; } = new();
@@ -33,6 +37,14 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private string _ffmpegPath;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(LibraryChanged))] [NotifyCanExecuteChangedFor(nameof(ApplyLibraryCommand))]
     private string _ffprobePath;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(LibraryChanged))] [NotifyCanExecuteChangedFor(nameof(ApplyLibraryCommand))]
+    private string _heifDecPath;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(LibraryChanged))] [NotifyCanExecuteChangedFor(nameof(ApplyLibraryCommand))]
+    private string _heifInfoPath;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(LibraryChanged))] [NotifyCanExecuteChangedFor(nameof(ApplyLibraryCommand))]
+    private string _dcrawEmuPath;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(LibraryChanged))] [NotifyCanExecuteChangedFor(nameof(ApplyLibraryCommand))]
+    private string _rawIdentifyPath;
 
     [ObservableProperty] private string _derivedDir = "";
     [ObservableProperty] private string _derivedDefault = "";
@@ -45,11 +57,15 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private string _scanStatus = "";
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(CancelScanCommand))] private bool _isScanning;
 
-    /// <summary>The library folder or ffmpeg paths differ from those of the open library.</summary>
+    /// <summary>The library folder or a tool's path differs from those of the open library.</summary>
     public bool LibraryChanged =>
         !string.Equals(DataDir.Trim(), _main.Settings.DataDir, StringComparison.Ordinal)
         || FfmpegPath.Trim() != _main.Settings.FfmpegPath
-        || FfprobePath.Trim() != _main.Settings.FfprobePath;
+        || FfprobePath.Trim() != _main.Settings.FfprobePath
+        || HeifDecPath.Trim() != _main.Settings.HeifDecPath
+        || HeifInfoPath.Trim() != _main.Settings.HeifInfoPath
+        || DcrawEmuPath.Trim() != _main.Settings.DcrawEmuPath
+        || RawIdentifyPath.Trim() != _main.Settings.RawIdentifyPath;
 
     private LibraryHost? Library => _main.Library;
 
@@ -59,9 +75,14 @@ public sealed partial class SettingsViewModel : ViewModelBase
         DataDir = _main.Settings.DataDir;
         FfmpegPath = _main.Settings.FfmpegPath;
         FfprobePath = _main.Settings.FfprobePath;
+        HeifDecPath = _main.Settings.HeifDecPath;
+        HeifInfoPath = _main.Settings.HeifInfoPath;
+        DcrawEmuPath = _main.Settings.DcrawEmuPath;
+        RawIdentifyPath = _main.Settings.RawIdentifyPath;
         await LoadSourcesAsync();
         if (Library is not { } lib) { DerivedDir = ""; DerivedDefault = ""; return; }
         (DerivedDir, DerivedDefault) = await Task.Run(() => (lib.Settings.Get(SettingsService.DerivedDir), Path.Combine(lib.Options.ResolvedDataDir, "derived")));
+        await LoadUploadsAsync();
         await LoadFacesAsync();
     }
 
@@ -178,6 +199,18 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private async Task BrowseFfprobeAsync() { if (await PickFileAsync("Choose the ffprobe program", FfprobePath) is { } p) FfprobePath = p; }
 
     [RelayCommand]
+    private async Task BrowseHeifDecAsync() { if (await PickFileAsync("Choose the heif-dec program", HeifDecPath) is { } p) HeifDecPath = p; }
+
+    [RelayCommand]
+    private async Task BrowseHeifInfoAsync() { if (await PickFileAsync("Choose the heif-info program", HeifInfoPath) is { } p) HeifInfoPath = p; }
+
+    [RelayCommand]
+    private async Task BrowseDcrawEmuAsync() { if (await PickFileAsync("Choose the dcraw_emu program", DcrawEmuPath) is { } p) DcrawEmuPath = p; }
+
+    [RelayCommand]
+    private async Task BrowseRawIdentifyAsync() { if (await PickFileAsync("Choose the raw-identify program", RawIdentifyPath) is { } p) RawIdentifyPath = p; }
+
+    [RelayCommand]
     private async Task BrowseDerivedAsync() { if (await PickFolderAsync("Choose the folder for transcodes and edits", string.IsNullOrWhiteSpace(DerivedDir) ? DerivedDefault : DerivedDir) is { } p) DerivedDir = p; }
 
     /// <summary>Chooses a folder in the dialog and adds it straight away.</summary>
@@ -212,6 +245,63 @@ public sealed partial class SettingsViewModel : ViewModelBase
         SourceMessage = $"Removed {source.Path}. Its items leave the gallery at the next scan; the files are not touched.";
     }
 
+    // ---------------------------------------------------------------- uploads (as the upload settings in Admin → Settings)
+
+    private bool _loadingUploads;
+    [ObservableProperty] private string _uploadDir = "";
+    [ObservableProperty] private bool _uploadByMonth = true;
+    [ObservableProperty] private string? _uploadMessage;
+
+    private async Task LoadUploadsAsync()
+    {
+        if (Library is not { } lib) return;
+        var (dir, byMonth) = await Task.Run(() => (lib.Settings.Get(SettingsService.UploadDir), lib.Uploads.ByMonth));
+        _loadingUploads = true;
+        try { UploadDir = dir; UploadByMonth = byMonth; }
+        finally { _loadingUploads = false; }
+    }
+
+    partial void OnUploadByMonthChanged(bool value)
+    {
+        if (_loadingUploads || Library is not { } lib) return;
+        lib.Settings.Set(SettingsService.UploadByMonth, value ? "true" : "false");
+    }
+
+    [RelayCommand]
+    private async Task BrowseUploadDirAsync()
+    {
+        if (await PickFolderAsync("Choose the folder for uploads", UploadDir) is not { } p) return;
+        UploadDir = p;
+        await SaveUploadDirAsync();
+    }
+
+    [RelayCommand]
+    private async Task SaveUploadDirAsync() => await SaveUploadFolderAsync(UploadDir);
+
+    /// <summary>
+    /// Saves the upload folder (empty turns uploads off) and makes it a source folder. Returns why the folder can't be
+    /// used, or null when it was saved.
+    /// </summary>
+    public async Task<string?> SaveUploadFolderAsync(string folder)
+    {
+        if (Library is not { } lib) return "No library is open.";
+        var value = folder.Trim();
+        var error = await Task.Run(() =>
+        {
+            if (value.Length > 0 && lib.Uploads.CheckFolder(value) is { } bad) return bad;
+            lib.Settings.Set(SettingsService.UploadDir, value);
+            try { lib.Uploads.EnsureSource(); } catch (IOException ex) { return ex.Message; }
+            return null;
+        });
+        if (error is null)
+        {
+            UploadDir = value;
+            await LoadSourcesAsync();
+        }
+        UploadMessage = error ?? (value.Length == 0 ? "Uploads are off." : $"Uploads go to {lib.Uploads.Folder}.");
+        return error;
+    }
+
     [RelayCommand]
     private async Task SaveDerivedAsync()
     {
@@ -229,7 +319,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>Saves the library folder and ffmpeg paths and reopens the library with them.</summary>
+    /// <summary>Saves the library folder and the tools' paths and reopens the library with them.</summary>
     [RelayCommand(CanExecute = nameof(LibraryChanged))]
     private async Task ApplyLibraryAsync()
     {
@@ -237,6 +327,10 @@ public sealed partial class SettingsViewModel : ViewModelBase
         next.DataDir = DataDir.Trim().Length > 0 ? DataDir.Trim() : new DesktopSettings().DataDir;
         next.FfmpegPath = FfmpegPath.Trim().Length > 0 ? FfmpegPath.Trim() : "ffmpeg";
         next.FfprobePath = FfprobePath.Trim().Length > 0 ? FfprobePath.Trim() : "ffprobe";
+        next.HeifDecPath = HeifDecPath.Trim().Length > 0 ? HeifDecPath.Trim() : "heif-dec";
+        next.HeifInfoPath = HeifInfoPath.Trim().Length > 0 ? HeifInfoPath.Trim() : "heif-info";
+        next.DcrawEmuPath = DcrawEmuPath.Trim().Length > 0 ? DcrawEmuPath.Trim() : "dcraw_emu";
+        next.RawIdentifyPath = RawIdentifyPath.Trim().Length > 0 ? RawIdentifyPath.Trim() : "raw-identify";
         LibraryMessage = $"Opening the library in {GalleryOptions.ExpandHome(next.DataDir)}…";
         await _main.ReopenLibraryAsync(next);
         LibraryMessage = _main.Library is null ? _main.StatusText : $"Library open: {_main.Library.Options.ResolvedDataDir}";

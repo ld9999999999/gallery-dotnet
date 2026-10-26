@@ -18,6 +18,10 @@ public sealed class SettingsService
     /// <summary>Set from Admin → Faces. Until it is set, Gallery:Faces:Enabled and Gallery:Faces:Pack are used.</summary>
     public const string FacesEnabled = "faces_enabled";
     public const string FacesPack = "faces_pack";
+    /// <summary>Folder that uploaded files are saved in (<see cref="UploadService"/>). Empty: uploads are off.</summary>
+    public const string UploadDir = "upload_dir";
+    /// <summary>Put uploads in year/month folders under the upload folder, by the date each was taken.</summary>
+    public const string UploadByMonth = "upload_by_month";
 
     private readonly Db _db;
     private readonly GalleryOptions _opt;
@@ -83,5 +87,6 @@ public sealed class SettingsService
         Default(GalleryTitle, "Gallery");
         Default(ThumbQuality, "82");
         Default(PregenThumbs, "true");
+        Default(UploadByMonth, "true");
     }
 }

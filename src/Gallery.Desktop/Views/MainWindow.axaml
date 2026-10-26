@@ -17,6 +17,11 @@
         <StackPanel Orientation="Horizontal" Spacing="8">
           <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="60" MinWidth="60" Height="4" VerticalAlignment="Center" />
           <TextBlock x:Name="Status" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding StatusText}" />
+          <TextBlock x:Name="UploadStatus" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="16,0,0,0"
+                     Text="{Binding UploadText}" ToolTip.Tip="{Binding UploadDetails}"
+                     IsVisible="{Binding UploadText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <Button Content="Stop" FontSize="11" Padding="8,1" VerticalAlignment="Center" Command="{Binding StopUploadCommand}"
+                  IsVisible="{Binding IsUploading}" ToolTip.Tip="Stop uploading; files already copied stay" />
         </StackPanel>
       </DockPanel>
     </Border>
@@ -40,11 +45,19 @@
         </TabItem>
       </TabControl>
 
-      <!-- Thumbnail size, level with the tabs -->
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,16,0" Spacing="6"
-                  ToolTip.Tip="Thumbnail size">
+      <!-- Upload and thumbnail size, level with the tabs -->
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,16,0" Spacing="6">
+        <Button x:Name="UploadButton" Content="Upload…" Margin="0,0,14,0" VerticalAlignment="Center"
+                ToolTip.Tip="Copy photos, videos or audio from this computer into the upload folder. You can also drop files or folders on the window.">
+          <Button.Flyout>
+            <MenuFlyout Placement="BottomEdgeAlignedRight">
+              <MenuItem Header="Files…" Command="{Binding UploadFilesCommand}" />
+              <MenuItem Header="A folder…" Command="{Binding UploadFolderCommand}" />
+            </MenuFlyout>
+          </Button.Flyout>
+        </Button>
         <v:Icon Data="{StaticResource IconSmall}" Width="14" Height="14" Foreground="{StaticResource GalleryMuted}" VerticalAlignment="Center" />
-        <Slider x:Name="ThumbSlider" Width="140" Minimum="90" Maximum="420" SmallChange="10" LargeChange="40" VerticalAlignment="Center"
+        <Slider x:Name="ThumbSlider" ToolTip.Tip="Thumbnail size" Width="140" Minimum="90" Maximum="420" SmallChange="10" LargeChange="40" VerticalAlignment="Center"
                 Value="{Binding ThumbSize}" />
         <v:Icon Data="{StaticResource IconLarge}" Width="18" Height="18" Foreground="{StaticResource GalleryMuted}" VerticalAlignment="Center" />
       </StackPanel>

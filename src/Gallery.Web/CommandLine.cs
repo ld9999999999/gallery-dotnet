@@ -94,6 +94,9 @@ public static class CommandLine
               --Gallery:Https:Hosts:<n>=<name>        More names or addresses the made certificate covers; n = 0, 1...
               --Gallery:Https:RedirectHttp=true       Send http:// requests to the https:// address.
 
+            Behind a reverse proxy (its X-Forwarded-For and -Proto headers are believed from this machine):
+              --Gallery:TrustedProxies:<n>=<ip>       A proxy on another machine, or a network such as 192.168.1.0/24.
+
             An option can also be given as "--Key value", put in appsettings.json, or set in the environment
             with "__" for ":", e.g. Gallery__DataDir=/srv/gallery or Gallery__Sources__0=/photos.
 

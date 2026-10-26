@@ -75,7 +75,9 @@ public sealed class ProgressLogger : BackgroundService
         {
             if (f.Running) parts.Add(f.Pending > 0 ? $"faces {f.Done:N0} photos done, {f.Pending:N0} pending, {f.Faces:N0} faces found" : "faces: checking which photos need searching");
             else if (f.State == "downloading") parts.Add("faces: downloading models");
+            if (f.Grouping) parts.Add("faces: grouping into people");
         }
+        if (s.Exports is { Queued: > 0 } ex) parts.Add($"exports {ex.Queued:N0} queued");
         return string.Join(" | ", parts);
     }
 }

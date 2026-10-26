@@ -9,6 +9,9 @@ public interface IDesktopShell
     /// <summary>A file chosen in the system dialog, or null if cancelled.</summary>
     Task<string?> PickFileAsync(string title, string? startPath);
 
+    /// <summary>Files chosen in the system dialog, offering those with the given extensions (without dots); empty if cancelled.</summary>
+    Task<IReadOnlyList<string>> PickFilesAsync(string title, IEnumerable<string> extensions);
+
     /// <summary>Where to save a new file, from the system dialog (starting with the suggested name), or null if cancelled.</summary>
     Task<string?> PickSaveFileAsync(string title, string suggestedName, string? startPath);
 

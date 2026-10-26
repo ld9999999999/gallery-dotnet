@@ -31,6 +31,7 @@ public static class GalleryCore
         services.AddSingleton<FileChangeService>();
         services.AddSingleton<LibraryWatcher>();
         services.AddSingleton<SourceService>();
+        services.AddSingleton<UploadService>();
         services.AddSingleton<Services.Develop.RawTools>();
         services.AddSingleton<Services.Develop.DevelopService>();
         services.AddSingleton<EditService>();

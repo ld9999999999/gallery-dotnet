@@ -76,6 +76,21 @@
         </StackPanel>
       </Border>
 
+      <!-- Uploads -->
+      <Border Classes="panel">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="section" Text="Uploads" />
+          <TextBlock Classes="help" TextWrapping="Wrap" Text="Upload… (or dropping files and folders on the window) copies photos, videos and audio into this folder and adds them to the gallery at once. The folder becomes a source folder; it can't be inside the library folder. Leave it empty to turn uploads off." />
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <TextBox x:Name="UploadBox" PlaceholderText="(none: uploads are off)" Text="{Binding UploadDir}" />
+            <Button Grid.Column="1" Content="Browse…" Margin="8,0,0,0" Command="{Binding BrowseUploadDirCommand}" />
+            <Button Grid.Column="2" Content="Save" Margin="8,0,0,0" Command="{Binding SaveUploadDirCommand}" />
+          </Grid>
+          <CheckBox Content="Put uploads in a folder for the year and month each was taken (for example 2026/10)" IsChecked="{Binding UploadByMonth}" />
+          <TextBlock Classes="note" Text="{Binding UploadMessage}" IsVisible="{Binding UploadMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </Border>
+
       <!-- Transcodes and edits -->
       <Border Classes="panel">
         <StackPanel Spacing="8">
@@ -95,7 +110,7 @@
         <StackPanel Spacing="8">
           <TextBlock Classes="section" Text="Library" />
           <TextBlock Classes="help" Text="Where the index database and thumbnails are kept. Another folder opens (or starts) another library; the web server's default is ~/.gallery." />
-          <Grid ColumnDefinitions="110,*,Auto" RowDefinitions="Auto,Auto,Auto">
+          <Grid ColumnDefinitions="110,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
             <TextBlock Text="Library folder" VerticalAlignment="Center" />
             <TextBox x:Name="DataDirBox" Grid.Column="1" Text="{Binding DataDir}" />
             <Button Grid.Column="2" Content="Browse…" Margin="8,0,0,0" Command="{Binding BrowseDataDirCommand}" />
@@ -105,8 +120,20 @@
             <TextBlock Grid.Row="2" Text="ffprobe" VerticalAlignment="Center" />
             <TextBox Grid.Row="2" Grid.Column="1" Margin="0,8,0,0" Text="{Binding FfprobePath}" PlaceholderText="ffprobe" />
             <Button Grid.Row="2" Grid.Column="2" Content="Browse…" Margin="8,8,0,0" Command="{Binding BrowseFfprobeCommand}" />
+            <TextBlock Grid.Row="3" Text="heif-dec" VerticalAlignment="Center" />
+            <TextBox x:Name="HeifDecBox" Grid.Row="3" Grid.Column="1" Margin="0,8,0,0" Text="{Binding HeifDecPath}" PlaceholderText="heif-dec" />
+            <Button Grid.Row="3" Grid.Column="2" Content="Browse…" Margin="8,8,0,0" Command="{Binding BrowseHeifDecCommand}" />
+            <TextBlock Grid.Row="4" Text="heif-info" VerticalAlignment="Center" />
+            <TextBox x:Name="HeifInfoBox" Grid.Row="4" Grid.Column="1" Margin="0,8,0,0" Text="{Binding HeifInfoPath}" PlaceholderText="heif-info" />
+            <Button Grid.Row="4" Grid.Column="2" Content="Browse…" Margin="8,8,0,0" Command="{Binding BrowseHeifInfoCommand}" />
+            <TextBlock Grid.Row="5" Text="dcraw_emu" VerticalAlignment="Center" />
+            <TextBox x:Name="DcrawEmuBox" Grid.Row="5" Grid.Column="1" Margin="0,8,0,0" Text="{Binding DcrawEmuPath}" PlaceholderText="dcraw_emu" />
+            <Button Grid.Row="5" Grid.Column="2" Content="Browse…" Margin="8,8,0,0" Command="{Binding BrowseDcrawEmuCommand}" />
+            <TextBlock Grid.Row="6" Text="raw-identify" VerticalAlignment="Center" />
+            <TextBox x:Name="RawIdentifyBox" Grid.Row="6" Grid.Column="1" Margin="0,8,0,0" Text="{Binding RawIdentifyPath}" PlaceholderText="raw-identify" />
+            <Button Grid.Row="6" Grid.Column="2" Content="Browse…" Margin="8,8,0,0" Command="{Binding BrowseRawIdentifyCommand}" />
           </Grid>
-          <TextBlock Classes="help" Text="ffmpeg and ffprobe read videos and audio; leave them as they are if they are on the PATH." />
+          <TextBlock Classes="help" TextWrapping="Wrap" Text="ffmpeg and ffprobe read videos and audio. heif-dec and heif-info (libheif) read iPhone HEIC photos; without them ffmpeg is used. dcraw_emu and raw-identify (LibRaw) are needed to edit RAW files. Leave a name as it is if the program is on the PATH; the README says where to get them on Windows." />
           <StackPanel Orientation="Horizontal" Spacing="10">
             <Button Content="Apply and reopen library" Command="{Binding ApplyLibraryCommand}" Classes="accent" />
             <TextBlock Classes="help" VerticalAlignment="Center" IsVisible="{Binding LibraryChanged}" Text="Not applied yet" />

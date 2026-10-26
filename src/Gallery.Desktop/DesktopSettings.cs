@@ -13,6 +13,12 @@ public sealed class DesktopSettings
     public string DataDir { get; set; } = "~/.gallery";
     public string FfmpegPath { get; set; } = "ffmpeg";
     public string FfprobePath { get; set; } = "ffprobe";
+    /// <summary>libheif's tools, for HEIC photos. Without them, ffmpeg is used.</summary>
+    public string HeifDecPath { get; set; } = "heif-dec";
+    public string HeifInfoPath { get; set; } = "heif-info";
+    /// <summary>LibRaw's tools, for editing RAW files.</summary>
+    public string DcrawEmuPath { get; set; } = "dcraw_emu";
+    public string RawIdentifyPath { get; set; } = "raw-identify";
     /// <summary>Smallest thumbnail width in the grids. Cells grow to fill each row.</summary>
     public double ThumbSize { get; set; } = 180;
     /// <summary>The zoom that photos open at in the viewer: 0 fits them to the window, otherwise a share of their own pixels (1 = 100%).</summary>
@@ -49,7 +55,11 @@ public sealed class DesktopSettings
         return copy;
     }
 
-    public GalleryOptions ToOptions() => new() { DataDir = DataDir, FfmpegPath = FfmpegPath, FfprobePath = FfprobePath };
+    public GalleryOptions ToOptions() => new()
+    {
+        DataDir = DataDir, FfmpegPath = FfmpegPath, FfprobePath = FfprobePath,
+        HeifDecPath = HeifDecPath, HeifInfoPath = HeifInfoPath, DcrawEmuPath = DcrawEmuPath, RawIdentifyPath = RawIdentifyPath,
+    };
 }
 
 /// <summary>The last export options from the editor's export panel.</summary>

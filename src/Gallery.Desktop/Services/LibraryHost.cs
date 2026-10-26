@@ -28,6 +28,7 @@ public sealed class LibraryHost : IAsyncDisposable
         Scanner = Get<Scanner>();
         Status = Get<StatusService>();
         Sources = Get<SourceService>();
+        Uploads = Get<UploadService>();
         Settings = Get<SettingsService>();
         Options = Get<GalleryOptions>();
         Db = Get<Db>();
@@ -52,6 +53,8 @@ public sealed class LibraryHost : IAsyncDisposable
     public Scanner Scanner { get; }
     public StatusService Status { get; }
     public SourceService Sources { get; }
+    /// <summary>Copies files chosen on this computer into the upload folder and adds them to the library.</summary>
+    public UploadService Uploads { get; }
     public SettingsService Settings { get; }
     public GalleryOptions Options { get; }
     public Db Db { get; }

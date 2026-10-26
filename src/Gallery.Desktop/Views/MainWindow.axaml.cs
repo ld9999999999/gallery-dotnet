@@ -16,6 +16,26 @@ public partial class MainWindow : Window, IDesktopShell
         // Use Tunnel (the window sees keys first), so the viewer, editor and gallery keys work whichever control has focus.
         AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnKeyUp, RoutingStrategies.Tunnel);
+        // Files and folders dropped on the window are uploaded (not while editing a photo).
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        AddHandler(DragDrop.DropEvent, OnDrop);
+    }
+
+    private bool AcceptsDrop(DragEventArgs e) => DataContext is MainViewModel { Library: not null, Editor: null } && e.DataTransfer.Contains(DataFormat.File);
+
+    private void OnDragOver(object? sender, DragEventArgs e)
+    {
+        e.DragEffects = AcceptsDrop(e) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void OnDrop(object? sender, DragEventArgs e)
+    {
+        if (!AcceptsDrop(e) || DataContext is not MainViewModel vm) return;
+        e.Handled = true;
+        var paths = (e.DataTransfer.TryGetFiles() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
+        await vm.UploadAsync(paths);
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -195,6 +215,20 @@ public partial class MainWindow : Window, IDesktopShell
         var options = new FilePickerOpenOptions { Title = title, AllowMultiple = false, SuggestedStartLocation = await StartFolderAsync(startPath) };
         var picked = await StorageProvider.OpenFilePickerAsync(options);
         return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
+    }
+
+    public async Task<IReadOnlyList<string>> PickFilesAsync(string title, IEnumerable<string> extensions)
+    {
+        // Both cases: file dialogs on Linux match patterns case-sensitively, and cameras write IMG_0001.JPG.
+        var patterns = extensions.SelectMany(x => new[] { "*." + x, "*." + x.ToUpperInvariant() }).ToList();
+        var options = new FilePickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = true,
+            FileTypeFilter = [new FilePickerFileType("Photos, videos and audio") { Patterns = patterns }, FilePickerFileTypes.All],
+        };
+        var picked = await StorageProvider.OpenFilePickerAsync(options);
+        return picked.Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
     }
 
     /// <summary>Returns the folder a path names, or the folder that holds the file it names, if it exists.</summary>

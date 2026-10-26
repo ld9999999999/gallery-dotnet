@@ -19,6 +19,7 @@ public static class AdminEndpoints
     {
         SettingsService.DerivedDir, SettingsService.KeepTranscodes, SettingsService.TranscodeWhenIdle, SettingsService.ViewerPasswordRequired,
         SettingsService.GalleryTitle, SettingsService.ThumbQuality, SettingsService.PregenThumbs,
+        SettingsService.UploadDir, SettingsService.UploadByMonth,
     };
 
     public static void Map(IEndpointRouteBuilder app)
@@ -63,7 +64,7 @@ public static class AdminEndpoints
             var (before, after, done) = memory.Free();
             return Results.Ok(new { before, after, done });
         });
-        g.MapPut("/settings", (SettingsRequest req, SettingsService s) =>
+        g.MapPut("/settings", (SettingsRequest req, SettingsService s, UploadService uploads) =>
         {
             foreach (var (k, v) in req.Values)
             {
@@ -73,8 +74,11 @@ public static class AdminEndpoints
                     var dir = GalleryOptions.ExpandHome(v);
                     try { Directory.CreateDirectory(dir); } catch (Exception ex) { return Results.BadRequest($"cannot create {dir}: {ex.Message}"); }
                 }
+                if (k == SettingsService.UploadDir && !string.IsNullOrWhiteSpace(v) && uploads.CheckFolder(v) is { } error) return Results.BadRequest(error);
                 s.Set(k, v);
             }
+            // Uploads are library files, so their folder has to be one the gallery indexes.
+            try { uploads.EnsureSource(); } catch (IOException ex) { return Results.BadRequest(ex.Message); }
             return Results.Ok();
         });
 

@@ -31,6 +31,12 @@ public sealed class GalleryOptions
     /// <summary>Space for cached editing copies under {derived}/develop. Above it, the least recently used are removed.</summary>
     public int DevelopCacheMB { get; set; } = 4096;
 
+    /// <summary>
+    /// Reverse proxies on other machines whose X-Forwarded-For and X-Forwarded-Proto headers are believed: IP addresses
+    /// or networks such as 192.168.1.0/24. A proxy on this machine is always trusted.
+    /// </summary>
+    public List<string> TrustedProxies { get; set; } = new();
+
     /// <summary>Certificate for the https:// addresses in Urls (Gallery:Https:*).</summary>
     public HttpsOptions Https { get; set; } = new();
 

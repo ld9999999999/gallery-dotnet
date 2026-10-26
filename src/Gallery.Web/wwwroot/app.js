@@ -296,7 +296,8 @@ function reload({ keepScroll = false } = {}) {
   for (const l of vg.loading.values()) l.ctl.abort();
   vg.loading.clear(); vg.pages.clear(); vg.gone.clear(); vg.failedAt = 0;
   clearCells();
-  if (keepScroll && vg.known) { // keeps the old height until the new total arrives
+  // Keeps the old height until the new total arrives. An empty grid has no place to keep, and no page it would fetch again.
+  if (keepScroll && vg.known && state.total > 0) {
     const gen = vg.gen;
     render(); loadMonths().then(() => { if (gen === vg.gen) relayout(); });
     return;
@@ -1899,8 +1900,223 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (e.key === 'Escape' && state.selecting) setSelecting(false);
-  if (e.key === '/' && document.activeElement !== $('#search')) { e.preventDefault(); $('#search').focus(); }
+  // "/" jumps to the search box, unless it is being typed into a field (a folder path in Admin, say).
+  const typing = e.target.closest?.('input, select, textarea, [contenteditable]');
+  if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); $('#search').focus(); }
 });
+
+// ---------- upload (admins) ----------
+// Files go to /api/upload one per request, two at a time, and the server saves them in the upload folder (Admin ›
+// Settings). The queue keeps going with the dialog closed; reopening it shows where it is. Files can also be dropped
+// anywhere on the page, folders included.
+const up = { info: null, queue: [], active: 0, skipped: 0, refreshT: null };
+const UPLOADS_AT_ONCE = 2;
+const uploadBusy = () => up.active > 0 || up.queue.some(e => e.status === 'waiting');
+
+async function openUpload(files) {
+  try { up.info = await api('/api/upload'); } catch (err) { toast(err.message); return; }
+  if (!up.info.enabled) {
+    modal(`<h2>Upload</h2><p>Choose the folder that uploads are saved in first: <a href="#/admin" data-close>Admin › Settings</a>, Upload folder.</p>
+      <div class="row"><button class="ghost" data-close>Close</button></div>`);
+    return;
+  }
+  if (up.info.problem) { // e.g. the server can't write there: say so before anything is sent
+    modal(`<h2>Upload</h2><p class="error">${esc(up.info.problem)}</p><p>Fix the folder, or choose another in <a href="#/admin" data-close>Admin › Settings</a>.</p>
+      <div class="row"><button class="ghost" data-close>Close</button></div>`);
+    return;
+  }
+  const accept = ['image/*', 'video/*', 'audio/*', ...up.info.extensions.map(x => '.' + x)].join(',');
+  modal(`<h2>Upload</h2>
+    <div id="upDrop" class="up-drop">
+      <span class="muted" id="upHint">Drop photos, videos or audio here, or</span>
+      <div class="row"><label class="btn">Choose files<input type="file" id="upFiles" multiple accept="${accept}" hidden></label>
+        <label class="btn ghost" id="upDirBtn">Choose a folder<input type="file" id="upDir" webkitdirectory multiple hidden></label></div>
+    </div>
+    <p class="muted small">Saved in ${esc(up.info.folder)}${up.info.byMonth ? ', in a folder for the year and month each was taken' : ''}. Files already in the gallery are skipped.</p>
+    <div class="row up-sum"><span id="upSummary"></span><span class="grow"></span>
+      <button class="ghost small" id="upRetry" hidden>Try the failed again</button><button class="ghost small" id="upStop" hidden>Stop</button><button class="ghost small" id="upClear" hidden>Clear the list</button></div>
+    <ul id="upList" class="up-list"></ul>
+    <div class="row"><button class="ghost" data-close>Close</button></div>`, 'upload');
+  if (matchMedia('(pointer: coarse)').matches) { // phones: nothing to drop, and no folders to pick
+    $('#upHint').textContent = 'Add photos, videos or audio from this device';
+    $('#upDirBtn').hidden = true;
+  }
+  for (const id of ['#upFiles', '#upDir']) $(id).onchange = keepPicked;
+  const drop = $('#upDrop');
+  drop.ondragenter = drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  $('#upRetry').onclick = () => { for (const e of up.queue) if (e.status === 'failed') { e.status = 'waiting'; e.loaded = 0; e.msg = ''; e.retried = false; renderUploadRow(e); } pumpUploads(); };
+  $('#upStop').onclick = () => { for (const e of up.queue) if (e.status === 'waiting') { e.status = 'failed'; e.msg = 'Stopped'; renderUploadRow(e); } else if (e.xhr) e.xhr.abort(); };
+  $('#upClear').onclick = () => {
+    up.queue = up.queue.filter(e => e.status === 'waiting' || e.status === 'sending'); up.skipped = 0;
+    for (const input of [...upKeep().children]) if (!up.queue.some(e => e.input === input)) input.remove(); // their files are done with
+    renderUploads();
+  };
+  $('#upList').onclick = e => { if (e.target.closest('a')) closeModal(); };
+  renderUploads();
+  if (files?.length) addUploads(files);
+}
+const uploadDialogOpen = () => !$('#modal').hidden && $('#modalBox').classList.contains('upload') && $('#upList');
+
+/** Where file pickers that were used wait, out of sight, until their files are uploaded. */
+const upKeep = () => $('#upKeep') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'upKeep', hidden: true }));
+/**
+ * Files were picked. On an iPhone, Safari hands the page temporary copies of photos and lets it read them only while
+ * the picker that chose them is in the page and still holds them: clearing it, or closing the dialog, can make every
+ * upload fail before a byte is sent. So the used picker is kept (outside the dialog) and a fresh one takes its place.
+ */
+function keepPicked(ev) {
+  const input = ev.target, fresh = input.cloneNode();
+  fresh.onchange = keepPicked;
+  input.replaceWith(fresh);
+  input.removeAttribute('id');
+  upKeep().append(input);
+  addUploads([...input.files], input);
+}
+
+function addUploads(files, input = null) {
+  const exts = new Set(up.info.extensions);
+  for (const file of files) {
+    const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
+    if (file.name.startsWith('.') || !exts.has(ext)) { up.skipped++; continue; } // sidecars, .DS_Store and the like
+    up.queue.push({ file, input, status: 'waiting', loaded: 0, msg: '', itemId: null, xhr: null, el: null });
+  }
+  renderUploads();
+  pumpUploads();
+}
+
+function pumpUploads() {
+  while (up.active < UPLOADS_AT_ONCE) {
+    const e = up.queue.find(x => x.status === 'waiting');
+    if (!e) break;
+    sendUpload(e);
+  }
+  renderUploadSummary();
+}
+
+function sendUpload(e) {
+  up.active++; e.status = 'sending'; e.loaded = 0; renderUploadRow(e);
+  const x = e.xhr = new XMLHttpRequest();
+  x.open('POST', '/api/upload');
+  x.setRequestHeader('Content-Type', 'application/octet-stream');
+  x.setRequestHeader('X-File-Name', encodeURIComponent(e.file.name));
+  if (e.file.lastModified) x.setRequestHeader('X-File-Modified', String(e.file.lastModified));
+  x.upload.onprogress = ev => { e.loaded = ev.loaded; renderUploadRow(e); };
+  const done = (status, msg, itemId = null) => {
+    up.active--; e.xhr = null; e.status = status; e.msg = msg || ''; e.itemId = itemId;
+    renderUploadRow(e); pumpUploads();
+    if (status === 'added') { clearTimeout(up.refreshT); up.refreshT = setTimeout(uploadsChanged, uploadBusy() ? 4000 : 300); }
+    if (!uploadBusy()) uploadsFinished();
+  };
+  x.onload = () => {
+    if (x.status === 200) { const r = JSON.parse(x.responseText); done(r.status, r.message, r.itemId); }
+    else done('failed', x.status === 401 || x.status === 403 ? 'Log in as admin again' : errorText(x.responseText) || `Error ${x.status}`);
+  };
+  x.onerror = () => {
+    // Retry a dropped connection once (a phone's connection can drop when it goes back to an idle one). A file that
+    // did arrive comes back as "already in the gallery", so a retry never adds it twice.
+    const got = e.loaded;
+    if (!e.retried) { e.retried = true; up.active--; e.xhr = null; e.status = 'waiting'; renderUploadRow(e); setTimeout(pumpUploads, 1500); return; }
+    if (got) {
+      // Over HTTPS, a refusal that comes while the file is still being sent reaches Safari as a lost connection. Ask
+      // whether we are still signed in, the usual reason.
+      fetch('/api/upload').then(r => r.status === 401 || r.status === 403
+        ? done('failed', 'The server refused it: log in as admin again')
+        : done('failed', `The connection was lost after ${fmtBytes(got)} of ${fmtBytes(e.file.size)} (the server log may say why)`),
+        () => done('failed', `The connection was lost after ${fmtBytes(got)} of ${fmtBytes(e.file.size)}, and the server can't be reached`));
+      return;
+    }
+    // Nothing was sent: tell a file the browser won't read any more apart from a server that can't be reached.
+    e.file.slice(0, 1).arrayBuffer().then(
+      () => done('failed', 'Could not reach the server: the connection was lost before the upload started'),
+      err => done('failed', `This browser can no longer read the file (${err?.name || 'error'}). Choose it again.`));
+  };
+  x.onabort = () => done('failed', 'Stopped');
+  x.send(e.file);
+}
+
+/** New items arrived: refresh the grid (keeping its place) and the library figures. */
+function uploadsChanged() { if (state.view === 'grid' && !state.selecting) reload({ keepScroll: true }); pollStatus(); }
+
+function uploadsFinished() {
+  const n = s => up.queue.filter(e => e.status === s).length;
+  const added = n('added'), dups = n('duplicate'), failed = n('failed');
+  if (!uploadDialogOpen()) toast(`Upload finished: ${fmtNum(added)} added${dups ? `, ${fmtNum(dups)} already there` : ''}${failed ? `, ${fmtNum(failed)} failed` : ''}`,
+    failed ? { label: 'Show', run: () => openUpload() } : undefined);
+}
+
+function renderUploads() {
+  const list = uploadDialogOpen();
+  if (!list) return;
+  list.innerHTML = '';
+  for (const e of up.queue) { e.el = null; renderUploadRow(e); }
+  renderUploadSummary();
+}
+
+function renderUploadRow(e) {
+  const list = uploadDialogOpen();
+  if (!list) return;
+  if (!e.el || !e.el.isConnected) { e.el = document.createElement('li'); list.append(e.el); }
+  const size = e.file.size, pct = size ? Math.min(100, e.loaded / size * 100) : 0;
+  const text = {
+    waiting: 'Waiting',
+    sending: e.loaded >= size ? 'Adding to the gallery…' : `${fmtBytes(e.loaded)} of ${fmtBytes(size)}`,
+    added: e.msg || 'Added', duplicate: 'Already in the gallery', failed: e.msg || 'Failed',
+  }[e.status];
+  const name = e.itemId ? `<a href="#/item/${e.itemId}">${esc(e.file.name)}</a>` : esc(e.file.name);
+  e.el.className = 'up-' + e.status;
+  e.el.innerHTML = `<span class="up-name">${name}</span><span class="up-state">${esc(text)}</span>
+    ${e.status === 'sending' ? `<div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>` : ''}`;
+  renderUploadSummary();
+}
+
+function renderUploadSummary() {
+  if (!uploadDialogOpen()) return;
+  const n = s => up.queue.filter(e => e.status === s).length;
+  const left = n('waiting') + n('sending'), failed = n('failed');
+  const bytesLeft = up.queue.reduce((t, e) => t + (e.status === 'waiting' ? e.file.size : e.status === 'sending' ? e.file.size - e.loaded : 0), 0);
+  $('#upSummary').textContent = [
+    left ? `${fmtNum(left)} to go (${fmtBytes(bytesLeft)})` : null,
+    n('added') ? `${fmtNum(n('added'))} added` : null,
+    n('duplicate') ? `${fmtNum(n('duplicate'))} already there` : null,
+    failed ? `${fmtNum(failed)} failed` : null,
+    up.skipped ? `${fmtNum(up.skipped)} skipped (not photos, videos or audio)` : null,
+  ].filter(Boolean).join(' · ');
+  $('#upRetry').hidden = !failed;
+  $('#upStop').hidden = !left;
+  $('#upClear').hidden = !!left || !up.queue.length;
+}
+
+/** The files in a drop, with the files inside dropped folders. Entries must be taken before the first await. */
+async function droppedFiles(dt) {
+  const entries = [...dt.items].map(i => i.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.length) return [...dt.files];
+  const out = [];
+  const walk = async en => {
+    if (en.isFile) { try { out.push(await new Promise((ok, fail) => en.file(ok, fail))); } catch { } return; }
+    if (!en.isDirectory) return;
+    const reader = en.createReader();
+    for (;;) { // readEntries hands them over in batches until it returns none
+      const batch = await new Promise((ok, fail) => reader.readEntries(ok, fail)).catch(() => []);
+      if (!batch.length) break;
+      for (const b of batch) await walk(b);
+    }
+  };
+  for (const en of entries) await walk(en);
+  return out;
+}
+const dragsFiles = e => state.me?.role === 'admin' && !editorOpen() && [...(e.dataTransfer?.types || [])].includes('Files');
+addEventListener('dragover', e => { if (dragsFiles(e)) e.preventDefault(); });
+addEventListener('drop', async e => {
+  if (!dragsFiles(e)) return;
+  e.preventDefault();
+  $('#upDrop')?.classList.remove('over');
+  const files = await droppedFiles(e.dataTransfer);
+  if (!files.length) return;
+  if (uploadDialogOpen()) addUploads(files); else openUpload(files);
+});
+addEventListener('beforeunload', e => { if (uploadBusy()) { e.preventDefault(); e.returnValue = ''; } });
+$('#uploadBtn').onclick = () => openUpload();
 
 // ---------- library status & activity (polled) ----------
 const fmtEta = s => s == null || !isFinite(s) ? '' : s < 60 ? `~${Math.max(1, Math.round(s))}s left` : s < 3600 ? `~${Math.round(s / 60)} min left` : `~${(s / 3600).toFixed(1)} h left`;

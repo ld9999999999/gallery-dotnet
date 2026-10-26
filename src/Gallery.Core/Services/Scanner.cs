@@ -223,7 +223,7 @@ public sealed class Scanner : BackgroundService
             for (var i = 0; i < work.Count; i += BatchSize)
             {
                 ct.ThrowIfCancellationRequested();
-                await ProcessBatchAsync(work.GetRange(i, Math.Min(BatchSize, work.Count - i)), runId, ct);
+                await ProcessBatchAsync(work.GetRange(i, Math.Min(BatchSize, work.Count - i)), runId, Progress, ct);
             }
 
             lock (Progress)
@@ -371,14 +371,34 @@ public sealed class Scanner : BackgroundService
 
     private sealed record Probed(string Path, FileInfo Info, string Kind, bool IsRaw, long? ExistingId, string Hash, MediaMetadata Meta);
 
-    private async Task ProcessBatchAsync(List<PendingFile> batch, long runId, CancellationToken ct)
+    /// <summary>
+    /// Adds or updates the given files now, without walking the sources (used for uploads). The files must be inside an
+    /// enabled source, or the next scan marks them missing. They count as seen by the running scan, if there is one, so
+    /// it doesn't mark them missing either. Returns how many could not be read.
+    /// </summary>
+    public async Task<int> IndexFilesAsync(IReadOnlyCollection<string> paths, CancellationToken ct)
+    {
+        long runId;
+        lock (Progress) runId = Progress.Running ? Progress.RunId ?? 0 : 0;
+        using (var c = _db.Open())
+            if (runId == 0) runId = c.ExecuteScalar<long?>("SELECT MAX(id) FROM scan_runs") ?? 0;
+        var work = new List<PendingFile>();
+        foreach (var path in paths)
+            if (FileTypes.Classify(Path.GetExtension(path)) is { } cls) work.Add(new PendingFile(path, cls.Kind, cls.IsRaw, null));
+        var progress = new ScanProgress(); // the scan's own figures stay as they are
+        for (var i = 0; i < work.Count; i += BatchSize)
+            await ProcessBatchAsync(work.GetRange(i, Math.Min(BatchSize, work.Count - i)), runId, progress, ct);
+        lock (progress) return (int)progress.FilesFailed + (paths.Count - work.Count);
+    }
+
+    private async Task ProcessBatchAsync(List<PendingFile> batch, long runId, ScanProgress progress, CancellationToken ct)
     {
         // Hash and read metadata in parallel (mostly disk wait), then write everything in one transaction.
         var results = new Probed?[batch.Count];
         await Parallel.ForAsync(0, batch.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount), CancellationToken = ct }, async (i, token) =>
         {
             var f = batch[i];
-            lock (Progress) Progress.CurrentPath = f.Path;
+            lock (progress) progress.CurrentPath = f.Path;
             try
             {
                 var info = new FileInfo(f.Path);
@@ -393,9 +413,9 @@ public sealed class Scanner : BackgroundService
             catch (Exception ex)
             {
                 _log.LogWarning(ex, "failed to index {Path}", f.Path);
-                lock (Progress) Progress.FilesFailed++;
+                lock (progress) progress.FilesFailed++;
             }
-            finally { lock (Progress) Progress.FilesProcessed++; }
+            finally { lock (progress) progress.FilesProcessed++; }
         });
 
         using var c = _db.Open();
@@ -415,7 +435,8 @@ public sealed class Scanner : BackgroundService
             affectedItems.Add(itemId);
             var mtime = new DateTimeOffset(r.Info.LastWriteTimeUtc).ToUnixTimeSeconds();
 
-            if (r.ExistingId is { } existingId)
+            // A scan and an upload can both pick up a new file, so look again for one added since this batch was listed.
+            if ((r.ExistingId ?? c.ExecuteScalar<long?>("SELECT id FROM assets WHERE path=@path", new { path = r.Path }, tx)) is { } existingId)
             {
                 // The file can move to another item (say, its EXIF date changed), so the old item needs recomputing too.
                 if (c.ExecuteScalar<long?>("SELECT item_id FROM assets WHERE id=@existingId", new { existingId }, tx) is { } oldItem) affectedItems.Add(oldItem);
@@ -423,7 +444,7 @@ public sealed class Scanner : BackgroundService
                     UPDATE assets SET item_id=@itemId, size=@size, mtime=@mtime, hash=@hash, width=@w, height=@h, duration_sec=@dur, taken_at=@takenAt,
                         taken_source=@takenSource, codec=@codec, audio_codec=@acodec, container=@container, projection=@projection, last_seen_scan=@runId, missing=0 WHERE id=@id
                     """, new { itemId, size = r.Info.Length, mtime, hash = r.Hash, w = r.Meta.Width, h = r.Meta.Height, dur = r.Meta.DurationSec, takenAt, takenSource, codec = r.Meta.VideoCodec, acodec = r.Meta.AudioCodec, container = r.Meta.Container, projection = r.Meta.Projection, runId, id = existingId }, tx);
-                lock (Progress) Progress.FilesUpdated++;
+                lock (progress) progress.FilesUpdated++;
             }
             else
             {
@@ -431,7 +452,7 @@ public sealed class Scanner : BackgroundService
                     INSERT INTO assets(item_id, path, file_name, ext, size, mtime, hash, kind, is_raw, width, height, duration_sec, taken_at, taken_source, codec, audio_codec, container, projection, last_seen_scan, missing)
                     VALUES(@itemId, @path, @fileName, @ext, @size, @mtime, @hash, @kind, @isRaw, @w, @h, @dur, @takenAt, @takenSource, @codec, @acodec, @container, @projection, @runId, 0)
                     """, new { itemId, path = r.Path, fileName, ext, size = r.Info.Length, mtime, hash = r.Hash, kind = r.Kind, isRaw = r.IsRaw ? 1 : 0, w = r.Meta.Width, h = r.Meta.Height, dur = r.Meta.DurationSec, takenAt, takenSource, codec = r.Meta.VideoCodec, acodec = r.Meta.AudioCodec, container = r.Meta.Container, projection = r.Meta.Projection, runId }, tx);
-                lock (Progress) Progress.FilesAdded++;
+                lock (progress) progress.FilesAdded++;
             }
         }
         // Set the main file, size and date now so the new items show up while the scan continues.

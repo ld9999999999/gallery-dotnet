@@ -30,6 +30,7 @@
   <label class="chk" title="Only items that have exact duplicates"><input type="checkbox" id="dupsChk"> Dups</label>
   <label class="chk" title="Only items with variations (e.g. JPEG + RAW)"><input type="checkbox" id="varChk"> Variations</label>
   <label class="slider" title="Thumbnail size">&#9633; <input type="range" id="sizeRange" min="90" max="420" step="10" value="180"> &#9634;</label>
+  <button id="uploadBtn" class="ghost admin-only" title="Add photos, videos or audio from this device" aria-label="Upload"><b aria-hidden="true">+</b><span> Upload</span></button>
   <button id="selectBtn" class="ghost">Select</button>
   <span id="userBox"></span>
 </header>
@@ -231,6 +232,8 @@
         <label><input type="checkbox" name="keep_transcodes"> Keep transcoded copies (otherwise transcode live every time)</label>
         <label><input type="checkbox" name="transcode_when_idle"> Convert videos that can't be streamed as they are while the server is idle<small>Needs "Keep transcoded copies". Copies take disk space in the derived directory.</small></label>
         <label><input type="checkbox" name="pregen_thumbs"> Generate thumbnails in the background while scanning</label>
+        <label>Upload folder <input name="upload_dir" placeholder="(none: uploads are off)"><small>Files added with Upload are saved here and appear in the gallery straight away. The folder becomes a source; it can't be inside the data directory.</small></label>
+        <label><input type="checkbox" name="upload_by_month"> Put uploads in a folder for the year and month each was taken (for example 2026/10)</label>
         <label>Thumbnail JPEG quality <input name="thumb_quality" type="number" min="40" max="100"></label>
         <div class="row"><button>Save</button><span id="settingsInfo" class="muted"></span></div>
       </form>
