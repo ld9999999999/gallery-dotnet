@@ -489,6 +489,10 @@ public sealed partial class ViewerViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void ToggleFaces() => ShowFaces = !ShowFaces;
 
+    /// <summary>A slideshow of the grid, from the item on screen (S).</summary>
+    [RelayCommand]
+    private Task SlideshowAsync() => _main.StartSlideshowAsync(Grid, Index);
+
     /// <summary>A face clicked in the photo: shown in the info panel, where it can be named or corrected.</summary>
     [RelayCommand]
     private void SelectFace(FaceInfo? face)

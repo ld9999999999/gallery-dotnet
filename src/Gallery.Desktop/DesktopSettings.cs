@@ -25,6 +25,8 @@ public sealed class DesktopSettings
     public double ViewerZoom { get; set; }
     /// <summary>The editor's last export choices, offered again (except "use as the main file", which is chosen each time).</summary>
     public ExportPreferences Export { get; set; } = new();
+    /// <summary>The slideshow's options, as last chosen.</summary>
+    public SlideshowOptions Slideshow { get; set; } = new();
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
@@ -52,6 +54,7 @@ public sealed class DesktopSettings
     {
         var copy = (DesktopSettings)MemberwiseClone();
         copy.Export = Export.Clone();
+        copy.Slideshow = Slideshow.Clone();
         return copy;
     }
 
@@ -60,6 +63,24 @@ public sealed class DesktopSettings
         DataDir = DataDir, FfmpegPath = FfmpegPath, FfprobePath = FfprobePath,
         HeifDecPath = HeifDecPath, HeifInfoPath = HeifInfoPath, DcrawEmuPath = DcrawEmuPath, RawIdentifyPath = RawIdentifyPath,
     };
+}
+
+/// <summary>How the slideshow runs, as in the web gallery.</summary>
+public sealed class SlideshowOptions
+{
+    public const string Fade = "fade", Fly = "fly";
+    /// <summary>The choices for how long a photo stays on screen.</summary>
+    public static readonly int[] SecondsChoices = [2, 3, 4, 5, 8, 10, 15, 20, 30, 60];
+
+    /// <summary>How long each photo stays on screen once it has come in.</summary>
+    public int Seconds { get; set; } = 5;
+    /// <summary>Videos play to their end; otherwise for the same time as a photo.</summary>
+    public bool VideosToEnd { get; set; } = true;
+    /// <summary><see cref="Fade"/>, or <see cref="Fly"/>: the next picture flies in from the side over the one before.</summary>
+    public string Transition { get; set; } = Fade;
+    public bool FullScreen { get; set; } = true;
+
+    public SlideshowOptions Clone() => (SlideshowOptions)MemberwiseClone();
 }
 
 /// <summary>The last export options from the editor's export panel.</summary>

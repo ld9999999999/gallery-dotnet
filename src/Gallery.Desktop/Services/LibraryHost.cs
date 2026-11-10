@@ -43,10 +43,13 @@ public sealed class LibraryHost : IAsyncDisposable
         People = Get<Core.Services.Faces.PeopleService>();
         FaceCrops = Get<Core.Services.Faces.FaceCrops>();
         Seams = Get<SeamService>();
+        Ffmpeg = Get<Ffmpeg>();
         Loader = new ThumbnailLoader(Thumbnails, Items);
     }
 
     public ItemRepository Items { get; }
+    /// <summary>ffmpeg, which the slideshow plays videos with.</summary>
+    public Ffmpeg Ffmpeg { get; }
     public AlbumService Albums { get; }
     public ThumbnailService Thumbnails { get; }
     public MetadataService Metadata { get; }

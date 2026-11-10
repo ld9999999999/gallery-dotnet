@@ -52,6 +52,7 @@ public partial class MainWindow : Window, IDesktopShell
     /// </summary>
     private void OnKey(object? sender, KeyEventArgs e)
     {
+        if (DataContext is MainViewModel { Slideshow: { } show }) { OnSlideshowKey(show, e); return; }
         if (DataContext is MainViewModel { Editor: { } editor }) { OnEditorKey(editor, e); return; }
         if (DataContext is not MainViewModel { Viewer: { } v }) { OnGalleryKey(e); return; }
         if (e.Key != Key.Escape && (e.Source is TextBox || FocusManager?.GetFocusedElement() is TextBox)) return; // the user is typing a name
@@ -71,11 +72,30 @@ public partial class MainWindow : Window, IDesktopShell
             Key.OemMinus or Key.Subtract => v.ZoomOutCommand,
             Key.D0 or Key.NumPad0 => v.FitCommand,
             Key.V => v.ToggleSphereCommand,
+            Key.S => v.SlideshowCommand,
             _ => null,
         };
         if (command is null) return;
         if (command.CanExecute(null)) command.Execute(null);
         e.Handled = true;
+    }
+
+    /// <summary>Slideshow keys: Space pauses or plays, ←/→ step, F switches full screen, Esc stops.</summary>
+    private static void OnSlideshowKey(SlideshowViewModel show, KeyEventArgs e)
+    {
+        System.Windows.Input.ICommand? command = e.Key switch
+        {
+            Key.Space or Key.K => show.TogglePauseCommand,
+            Key.Left => show.PreviousCommand,
+            Key.Right => show.NextCommand,
+            Key.F => show.ToggleFullScreenCommand,
+            Key.Escape => show.CloseCommand,
+            _ => null,
+        };
+        e.Handled = true; // nothing underneath reacts while the slideshow is on
+        if (command is null) return;
+        show.ShowControls();
+        if (command.CanExecute(null)) command.Execute(null);
     }
 
     /// <summary>
@@ -201,6 +221,80 @@ public partial class MainWindow : Window, IDesktopShell
         };
         await dialog.ShowDialog(this);
         return chosen;
+    }
+
+    public bool IsFullScreen
+    {
+        get => WindowState == WindowState.FullScreen;
+        set
+        {
+            if (value == IsFullScreen) return;
+            if (value) { _stateBeforeFullScreen = WindowState; WindowState = WindowState.FullScreen; }
+            else WindowState = _stateBeforeFullScreen == WindowState.FullScreen ? WindowState.Normal : _stateBeforeFullScreen;
+        }
+    }
+    private WindowState _stateBeforeFullScreen = WindowState.Normal;
+
+    /// <summary>The slideshow's options: how long a photo stays, videos to the end or not, the transition, full screen.</summary>
+    public async Task<SlideshowOptions?> AskSlideshowAsync(string what, SlideshowOptions current)
+    {
+        SlideshowOptions? result = null;
+        var seconds = new ComboBox
+        {
+            ItemsSource = SlideshowOptions.SecondsChoices.Select(s => $"{s} seconds").ToList(),
+            SelectedIndex = Math.Max(0, Array.IndexOf(SlideshowOptions.SecondsChoices, current.Seconds)),
+            MinWidth = 160,
+        };
+        var transition = new ComboBox { ItemsSource = new[] { "Fade", "Fly over" }, SelectedIndex = current.Transition == SlideshowOptions.Fly ? 1 : 0, MinWidth = 160 };
+        var toEnd = new CheckBox { Content = "Play videos to the end (otherwise for the same time as a photo)", IsChecked = current.VideosToEnd };
+        var full = new CheckBox { Content = "Full screen", IsChecked = current.FullScreen };
+        var dialog = new Window
+        {
+            Title = "Slideshow",
+            SizeToContent = SizeToContent.WidthAndHeight,
+            CanResize = false,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = (Avalonia.Media.IBrush?)this.FindResource("GalleryPanel"),
+        };
+        var start = new Button { Content = "Start", IsDefault = true };
+        start.Classes.Add("accent");
+        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        start.Click += (_, _) =>
+        {
+            result = new SlideshowOptions
+            {
+                Seconds = SlideshowOptions.SecondsChoices[Math.Max(0, seconds.SelectedIndex)],
+                Transition = transition.SelectedIndex == 1 ? SlideshowOptions.Fly : SlideshowOptions.Fade,
+                VideosToEnd = toEnd.IsChecked == true,
+                FullScreen = full.IsChecked == true,
+            };
+            dialog.Close();
+        };
+        cancel.Click += (_, _) => dialog.Close();
+        Control Row(string label, Control c) => new DockPanel
+        {
+            Children = { new TextBlock { Text = label, Width = 150, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }, c },
+        };
+        dialog.Content = new StackPanel
+        {
+            Margin = new Avalonia.Thickness(22, 20),
+            Spacing = 12,
+            MaxWidth = 480,
+            Children =
+            {
+                new TextBlock { Text = "Slideshow", FontSize = 16, FontWeight = Avalonia.Media.FontWeight.SemiBold },
+                new TextBlock { Text = what, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Classes = { "muted" } },
+                Row("Show each photo for", seconds),
+                toEnd,
+                Row("Transition", transition),
+                full,
+                new TextBlock { Text = "Space pauses, ← → step, F switches full screen, Esc stops. Move the mouse for the buttons.", TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontSize = 12, Classes = { "muted" } },
+                new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Children = { start, cancel } },
+            },
+        };
+        await dialog.ShowDialog(this);
+        return result;
     }
 
     public async Task<string?> PickFolderAsync(string title, string? startPath)

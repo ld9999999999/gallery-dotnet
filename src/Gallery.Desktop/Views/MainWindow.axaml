@@ -7,6 +7,7 @@
         Title="Gallery"
         Width="1280" Height="820" MinWidth="640" MinHeight="420"
         Background="{StaticResource GalleryBackground}">
+  <Panel>
   <DockPanel>
     <!-- Status bar: what the library is doing, and its totals -->
     <Border DockPanel.Dock="Bottom" Background="{StaticResource GalleryPanel}" BorderBrush="{StaticResource GalleryBorder}"
@@ -47,6 +48,13 @@
 
       <!-- Upload and thumbnail size, level with the tabs -->
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,16,0" Spacing="6">
+        <Button x:Name="SlideshowButton" Command="{Binding StartSlideshowCommand}" VerticalAlignment="Center"
+                ToolTip.Tip="Show the photos and videos of this tab one after another, from the first on screen">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <v:Icon Data="{StaticResource IconPlay}" Filled="True" Width="12" Height="12" />
+            <TextBlock Text="Slideshow" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
         <Button x:Name="UploadButton" Content="Upload…" Margin="0,0,14,0" VerticalAlignment="Center"
                 ToolTip.Tip="Copy photos, videos or audio from this computer into the upload folder. You can also drop files or folders on the window.">
           <Button.Flyout>
@@ -71,4 +79,10 @@
       </Panel>
     </Panel>
   </DockPanel>
+
+  <!-- The slideshow covers the whole window, the status bar too -->
+  <Panel IsVisible="{Binding Slideshow, Converter={x:Static ObjectConverters.IsNotNull}}">
+    <v:SlideshowView x:Name="SlideshowLayer" DataContext="{Binding Slideshow}" />
+  </Panel>
+  </Panel>
 </Window>

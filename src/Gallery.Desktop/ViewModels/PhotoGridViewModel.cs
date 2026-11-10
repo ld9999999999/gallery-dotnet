@@ -173,6 +173,9 @@ public sealed partial class PhotoGridViewModel : ViewModelBase
         for (var p = first / PageSize; p <= last / PageSize; p++) _ = LoadPageAsync(p);
     }
 
+    /// <summary>The first item in the row at the top of the view.</summary>
+    public int FirstOnScreen => Anchor();
+
     private int Anchor() => ScrollOffset is { } offset && Rows.Count > 0 ? (int)Math.Floor(Math.Max(0, offset()) / RowHeight) * Columns : 0;
 
     private void BuildRows(int anchor)

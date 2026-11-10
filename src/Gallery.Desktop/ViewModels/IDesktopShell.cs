@@ -29,4 +29,10 @@ public interface IDesktopShell
 
     /// <summary>The window's longer side in device pixels, used to pick the viewer's preview size.</summary>
     double LongestSidePixels { get; }
+
+    /// <summary>Asks how a slideshow should run, starting from the given options. Null if cancelled.</summary>
+    Task<SlideshowOptions?> AskSlideshowAsync(string what, SlideshowOptions current);
+
+    /// <summary>Whether the window fills the screen, without its title bar.</summary>
+    bool IsFullScreen { get; set; }
 }

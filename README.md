@@ -428,10 +428,12 @@ The **Settings** tab has:
 can also drop files and folders on the window. The first time, it asks for the upload folder. Progress
 and the result show in the status bar, with **Stop** while it runs.
 
+**Slideshow** (top right) shows the open tab's photos and videos one after another (see [Slideshow](#slideshow)).
+
 Notes:
 
 - The library (database and thumbnails) is in `~/.gallery` by default.
-- The app keeps its own settings (library folder, tool paths, thumbnail size and zoom) in a file
+- The app keeps its own settings (library folder, tool paths, thumbnail size, zoom and slideshow choices) in a file
   called `desktop.json`: `~/Library/Application Support/Gallery` on macOS, `~/.local/share/Gallery` on
   Linux and `%LOCALAPPDATA%\Gallery` on Windows.
 - Videos and audio open in your default player. **Show in folder** reveals the file on disk.
@@ -570,6 +572,11 @@ recipe…** in the selection bar. Undo is available for 10 seconds afterwards.
 Select up to 9 photos and press **Collage…** in the selection bar (web). Gallery lays them out without
 cropping, and **Rearrange** shows other layouts. Set the width, the gap between photos, the background
 colour and a border. **Download** will output a JPEG version, up to 10000 pixels wide.
+
+In the desktop app, **Slideshow** (top right) shows the open tab's photos and videos from the first one
+on screen, and the slideshow button in the viewer (or `S`) starts from the photo there. It has the same
+choices and keys. The desktop app has no selection, and videos play without sound: it decodes them with
+ffmpeg. Without ffmpeg, a video shows as a still frame for the same time as a photo.
 
 ### Upload
 

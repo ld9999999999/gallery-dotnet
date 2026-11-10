@@ -1,5 +1,6 @@
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Gallery.Core.Services;
 using Gallery.Desktop.Services;
 
@@ -47,6 +48,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     [ObservableProperty] private PeopleViewModel? _people;
     [ObservableProperty] private ViewerViewModel? _viewer;
     [ObservableProperty] private EditorViewModel? _editor;
+    [ObservableProperty] private SlideshowViewModel? _slideshow;
     [ObservableProperty] private string _statusText = "Opening the library…";
     [ObservableProperty] private string _libraryText = "";
     [ObservableProperty] private bool _isBusy = true;
@@ -122,6 +124,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     /// <summary>Closes the open library and opens the one in next.DataDir (the settings view's "Apply").</summary>
     public async Task ReopenLibraryAsync(DesktopSettings next)
     {
+        CloseSlideshow();
         CloseEditor();
         CloseViewer();
         var old = Library;
@@ -148,6 +151,62 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         };
         Viewer = viewer;
         await viewer.ShowAsync(index);
+    }
+
+    /// <summary>The grid on the tab shown; none on the Settings tab.</summary>
+    private PhotoGridViewModel? TabGrid => SelectedTab switch
+    {
+        AllPhotosTab => AllPhotos?.Grid,
+        AlbumsTab => Albums?.Grid,
+        YearsTab => Years?.Grid,
+        PeopleTab => People?.Grid,
+        _ => null,
+    };
+
+    /// <summary>The Slideshow button: the tab's grid, from the first item on screen.</summary>
+    [RelayCommand]
+    private Task StartSlideshowAsync()
+    {
+        if (TabGrid is not { Total: > 0 } grid) { StatusText = "Nothing to show in a slideshow here"; return Task.CompletedTask; }
+        return StartSlideshowAsync(grid, grid.FirstOnScreen);
+    }
+
+    private bool _wasFullScreen;
+
+    /// <summary>Asks how the slideshow should run, then shows a grid's photos and videos from <paramref name="start"/>.</summary>
+    public async Task StartSlideshowAsync(PhotoGridViewModel grid, int start)
+    {
+        if (Shell is not { } shell || grid.Total == 0 || Slideshow is not null) return;
+        var what = $"{Format.Count((int)Math.Min(int.MaxValue, grid.Total), "item", "items")} here, from {(start > 0 ? "the one on screen" : "the first")}. Videos play without sound; audio is left out; at the end it starts over.";
+        if (await shell.AskSlideshowAsync(what, Settings.Slideshow.Clone()) is not { } options) return;
+        Settings.Slideshow = options;
+        SaveSettings();
+        var preview = ThumbnailService.NormalizeSize((int)Math.Clamp(shell.LongestSidePixels, 1024, 2048));
+        var show = new SlideshowViewModel(this, grid, options, preview);
+        Slideshow = show;
+        _wasFullScreen = shell.IsFullScreen;
+        if (options.FullScreen) SetSlideshowFullScreen(true);
+        grid.Pin(start);
+        await show.StartAsync(start);
+    }
+
+    public void SetSlideshowFullScreen(bool on)
+    {
+        if (Shell is null || Slideshow is not { } show) return;
+        Shell.IsFullScreen = on;
+        show.IsFullScreen = on;
+    }
+
+    /// <summary>Stops the slideshow, back on the item it got to: in the viewer if it was open, otherwise in the grid.</summary>
+    public void CloseSlideshow()
+    {
+        if (Slideshow is not { } show) return;
+        Slideshow = null;
+        show.Dispose();
+        if (Shell is { } shell && shell.IsFullScreen != _wasFullScreen) shell.IsFullScreen = _wasFullScreen;
+        if (show.Index < 0) return;
+        if (Viewer is { } viewer && viewer.Grid == show.Grid) _ = viewer.ShowAsync(show.Index);
+        else { show.Grid.Pin(-1); show.Grid.BringIntoView(show.Index); }
     }
 
     /// <summary>Shows a person's photos in the People tab (from the viewer's list of people in a photo).</summary>

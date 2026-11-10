@@ -45,6 +45,7 @@
                 <TextBlock Text="Play" FontSize="14" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="SlideshowButton" Classes="tool" Command="{Binding SlideshowCommand}" ToolTip.Tip="Slideshow from here (S)"><v:Icon Data="{StaticResource IconSlideshow}" /></Button>
             <Button Classes="tool" Command="{Binding OpenFileCommand}" ToolTip.Tip="Open in the default app"><v:Icon Data="{StaticResource IconOpen}" /></Button>
             <Button Classes="tool" Command="{Binding ShowInFolderCommand}" ToolTip.Tip="Show in folder"><v:Icon Data="{StaticResource IconFolder}" /></Button>
             <Button Classes="tool" Command="{Binding EditCommand}" IsVisible="{Binding CanEdit}" ToolTip.Tip="Edit (E)"><v:Icon Data="{StaticResource IconEdit}" /></Button>

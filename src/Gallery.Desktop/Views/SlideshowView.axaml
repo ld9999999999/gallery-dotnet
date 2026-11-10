@@ -1,0 +1,39 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Gallery.Desktop.ViewModels"
+             xmlns:v="using:Gallery.Desktop.Views"
+             x:Class="Gallery.Desktop.Views.SlideshowView"
+             x:DataType="vm:SlideshowViewModel"
+             Background="Black" Focusable="True">
+  <Panel>
+    <!-- Two layers in turn: the slide coming in over the one going out. Their contents and movement are set in code. -->
+    <Panel x:Name="Stage" ClipToBounds="True">
+      <Image x:Name="LayerA" x:DataType="vm:Slide" Source="{Binding Image}" Stretch="Uniform" RenderTransformOrigin="50%,50%" />
+      <Image x:Name="LayerB" x:DataType="vm:Slide" Source="{Binding Image}" Stretch="Uniform" RenderTransformOrigin="50%,50%" />
+    </Panel>
+
+    <Border IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" HorizontalAlignment="Center" VerticalAlignment="Center"
+            Padding="14,6" CornerRadius="6" Background="#80000000" IsHitTestVisible="False">
+      <TextBlock x:Name="SlideMessage" Text="{Binding Message}" Foreground="#aaaaaa" FontSize="14" />
+    </Border>
+
+    <!-- The buttons: on mouse move, and while paused -->
+    <Border x:Name="Bar" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,20" Padding="8,4" CornerRadius="12"
+            Background="#c8141619" IsVisible="{Binding ShowBar}">
+      <StackPanel Orientation="Horizontal" Spacing="2">
+        <Button Classes="tool" Command="{Binding PreviousCommand}" ToolTip.Tip="Previous (←)"><v:Icon Data="{StaticResource IconPrevious}" /></Button>
+        <Button x:Name="PauseButton" Classes="tool" Command="{Binding TogglePauseCommand}" ToolTip.Tip="Pause or play (Space)">
+          <Panel>
+            <v:Icon Data="{StaticResource IconPause}" Filled="True" Width="16" Height="16" IsVisible="{Binding !IsPaused}" />
+            <v:Icon Data="{StaticResource IconPlay}" Filled="True" Width="16" Height="16" IsVisible="{Binding IsPaused}" />
+          </Panel>
+        </Button>
+        <Button Classes="tool" Command="{Binding NextCommand}" ToolTip.Tip="Next (→)"><v:Icon Data="{StaticResource IconNext}" /></Button>
+        <TextBlock x:Name="SlidePosition" Text="{Binding Position}" Classes="muted" FontSize="12" VerticalAlignment="Center" Margin="8,0" />
+        <TextBlock Text="{Binding Title}" Foreground="White" FontSize="13" VerticalAlignment="Center" MaxWidth="320" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+        <Button Classes="tool" Command="{Binding ToggleFullScreenCommand}" ToolTip.Tip="Full screen (F)"><v:Icon Data="{StaticResource IconFullScreen}" /></Button>
+        <Button Classes="tool" Command="{Binding CloseCommand}" ToolTip.Tip="Stop (Esc)"><v:Icon Data="{StaticResource IconClose}" /></Button>
+      </StackPanel>
+    </Border>
+  </Panel>
+</UserControl>
