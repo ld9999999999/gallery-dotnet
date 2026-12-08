@@ -55,6 +55,8 @@
             <TextBlock Text="Slideshow" VerticalAlignment="Center" />
           </StackPanel>
         </Button>
+        <Button x:Name="CollageButton" Content="Collage…" Command="{Binding CollageCommand}" VerticalAlignment="Center"
+                ToolTip.Tip="Put up to 9 photos, whole, in one picture. Select them first (⌘-click or Ctrl-click, Shift-click for a range), or press this to start selecting." />
         <Button x:Name="UploadButton" Content="Upload…" Margin="0,0,14,0" VerticalAlignment="Center"
                 ToolTip.Tip="Copy photos, videos or audio from this computer into the upload folder. You can also drop files or folders on the window.">
           <Button.Flyout>
@@ -76,6 +78,10 @@
 
       <Panel IsVisible="{Binding Editor, Converter={x:Static ObjectConverters.IsNotNull}}">
         <v:EditorView DataContext="{Binding Editor}" />
+      </Panel>
+
+      <Panel IsVisible="{Binding Collage, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <v:CollageView x:Name="CollageLayer" DataContext="{Binding Collage}" />
       </Panel>
     </Panel>
   </DockPanel>

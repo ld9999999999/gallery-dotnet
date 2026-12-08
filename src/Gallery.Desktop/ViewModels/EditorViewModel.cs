@@ -76,6 +76,10 @@ public sealed partial class EditorViewModel : ViewModelBase, IDisposable
         Title = asset.FileName;
         Groups = EditorSliders.Build(OnSlider);
         Straighten = EditorSliders.Straighten(OnStraighten);
+        Balance = EditorSliders.Balance(() => ToneRange, OnSlider);
+        Grain = EditorSliders.Grain(OnSlider);
+        LookLevel = new SliderViewModel("Level", 0, LookSettings.MaxLevel, 1, x => x.Look?.Level ?? 100, (x, v) => x.Look is { } l ? x with { Look = l with { Level = v } } : x,
+            v => Math.Round(v).ToString(CultureInfo.CurrentCulture), OnSlider);
         _cropRatio = Ratios[0];
         _commitTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(600), DispatcherPriority.Background, (_, _) => CommitChange());
         _noticeTimer = new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Background, (_, _) => { _noticeTimer!.Stop(); Notice = null; });
@@ -91,6 +95,12 @@ public sealed partial class EditorViewModel : ViewModelBase, IDisposable
     public IReadOnlyList<SliderGroup> Groups { get; }
     /// <summary>The crop panel's slider that rotates the picture under the frame.</summary>
     public SliderViewModel Straighten { get; }
+    /// <summary>How far the film look moves the picture.</summary>
+    public SliderViewModel LookLevel { get; }
+    /// <summary>Colour balance after the film look, for the tonal range chosen (<see cref="ToneRange"/>).</summary>
+    public IReadOnlyList<SliderViewModel> Balance { get; }
+    /// <summary>Film grain on the finished picture.</summary>
+    public IReadOnlyList<SliderViewModel> Grain { get; }
     public ObservableCollection<RecipeRow> Recipes { get; } = new();
     /// <summary>The settings on screen (ignoring Before). Tests read this.</summary>
     public DevelopSettings Settings => _settings;
@@ -129,6 +139,18 @@ public sealed partial class EditorViewModel : ViewModelBase, IDisposable
     private int _curveChannel;
     [ObservableProperty] private double[][] _curvePoints = CurveSettings.Identity;
 
+    /// <summary>The curves after the film look: which channel is shown, and its points.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRgbPostCurve), nameof(IsRedPostCurve), nameof(IsGreenPostCurve), nameof(IsBluePostCurve), nameof(PostCurveColour))]
+    private int _postCurveChannel;
+    [ObservableProperty] private double[][] _postCurvePoints = CurveSettings.Identity;
+
+    /// <summary>The colour balance's tonal range: 0 shadows, 1 midtones, 2 highlights.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsShadowsRange), nameof(IsMidtonesRange), nameof(IsHighlightsRange))]
+    private int _toneRange = 1;
+    [ObservableProperty] private bool _preserveLuminosity = true;
+    private bool _syncingBalance;
+
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(ApplyRecipeCommand))] private RecipeRow? _selectedRecipe;
     [ObservableProperty] private bool _isRecipeFormOpen;
     [ObservableProperty] private string _recipeName = "";
@@ -137,6 +159,7 @@ public sealed partial class EditorViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool _keepColour = true;
     [ObservableProperty] private bool _keepCurves = true;
     [ObservableProperty] private bool _keepDetail = true;
+    [ObservableProperty] private bool _keepLook = true;
     [ObservableProperty] private string _recipeFormMessage = "";
     [ObservableProperty] private bool _isRecipeListOpen;
     [ObservableProperty] private bool _noRecipes = true;
@@ -158,6 +181,14 @@ public sealed partial class EditorViewModel : ViewModelBase, IDisposable
     public bool IsGreenCurve { get => CurveChannel == 2; set { if (value) CurveChannel = 2; } }
     public bool IsBlueCurve { get => CurveChannel == 3; set { if (value) CurveChannel = 3; } }
     public string CurveColour => ChannelColours[CurveChannel];
+    public bool IsRgbPostCurve { get => PostCurveChannel == 0; set { if (value) PostCurveChannel = 0; } }
+    public bool IsRedPostCurve { get => PostCurveChannel == 1; set { if (value) PostCurveChannel = 1; } }
+    public bool IsGreenPostCurve { get => PostCurveChannel == 2; set { if (value) PostCurveChannel = 2; } }
+    public bool IsBluePostCurve { get => PostCurveChannel == 3; set { if (value) PostCurveChannel = 3; } }
+    public string PostCurveColour => ChannelColours[PostCurveChannel];
+    public bool IsShadowsRange { get => ToneRange == 0; set { if (value) ToneRange = 0; } }
+    public bool IsMidtonesRange { get => ToneRange == 1; set { if (value) ToneRange = 1; } }
+    public bool IsHighlightsRange { get => ToneRange == 2; set { if (value) ToneRange = 2; } }
 
     public bool IsZoomed => ZoomLevel > 0;
     public bool Is100 => ZoomLevel == 1;
@@ -373,8 +404,29 @@ public sealed partial class EditorViewModel : ViewModelBase, IDisposable
         var c = _settings.Curves;
         Change(_settings with
         {
-            Curves = CurveChannel switch { 0 => c with { Rgb = points }, 1 => c with { Red = points }, 2 => c with { Green = points }, _ => c with { Blue = points } },
+            Curves = WithPoints(c, CurveChannel, points),
         });
+    }
+
+    /// <summary>The selected channel's curve after the film look, edited in its curve control.</summary>
+    public void SetPostCurve(double[][] points)
+    {
+        if (!IsLoaded) return;
+        PostCurvePoints = points;
+        Change(_settings with { PostCurves = WithPoints(_settings.PostCurves, PostCurveChannel, points) });
+    }
+
+    private static CurveSettings WithPoints(CurveSettings c, int channel, double[][] points) =>
+        channel switch { 0 => c with { Rgb = points }, 1 => c with { Red = points }, 2 => c with { Green = points }, _ => c with { Blue = points } };
+
+    partial void OnToneRangeChanged(int value)
+    {
+        foreach (var s in Balance) s.Sync(_settings);
+    }
+
+    partial void OnPreserveLuminosityChanged(bool value)
+    {
+        if (!_syncingBalance && IsLoaded) Replace(_settings with { ColorBalance = _settings.ColorBalance with { PreserveLuminosity = value } });
     }
 
     private void Change(DevelopSettings next)
@@ -470,14 +522,24 @@ public sealed partial class EditorViewModel : ViewModelBase, IDisposable
         foreach (var g in Groups)
             foreach (var s in g.Sliders) s.Sync(_settings);
         Straighten.Sync(_settings);
-        CurvePoints = CurveOf(_settings, CurveChannel);
+        LookLevel.Sync(_settings);
+        foreach (var s in Balance) s.Sync(_settings);
+        foreach (var s in Grain) s.Sync(_settings);
+        _syncingBalance = true;
+        try { PreserveLuminosity = _settings.ColorBalance.PreserveLuminosity; }
+        finally { _syncingBalance = false; }
+        CurvePoints = CurveOf(_settings.Curves, CurveChannel);
+        PostCurvePoints = CurveOf(_settings.PostCurves, PostCurveChannel);
+        SyncLook();
     }
 
-    partial void OnCurveChannelChanged(int value) => CurvePoints = CurveOf(_settings, value);
+    partial void OnCurveChannelChanged(int value) => CurvePoints = CurveOf(_settings.Curves, value);
 
-    private static double[][] CurveOf(DevelopSettings s, int channel) => channel switch
+    partial void OnPostCurveChannelChanged(int value) => PostCurvePoints = CurveOf(_settings.PostCurves, value);
+
+    private static double[][] CurveOf(CurveSettings c, int channel) => channel switch
     {
-        0 => s.Curves.Rgb, 1 => s.Curves.Red, 2 => s.Curves.Green, _ => s.Curves.Blue,
+        0 => c.Rgb, 1 => c.Red, 2 => c.Green, _ => c.Blue,
     };
 
     private void UpdateState()
@@ -811,6 +873,102 @@ public sealed partial class EditorViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(Crop));
     }
 
+    // ---------- film look ----------
+    // As in the web editor: a sample picture gives a statistical match and, when SA-LUT's model is installed, a learned
+    // look made for this photo as edited so far (LookService). Each is switched on or off; Level scales both.
+
+    [ObservableProperty] private bool _lookStatistical;
+    [ObservableProperty] private bool _lookLearned;
+    [ObservableProperty] private bool _hasLook;
+    [ObservableProperty] private bool _hasStatisticalLook;
+    [ObservableProperty] private bool _hasLearnedLook;
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(ChooseLookCommand), nameof(RemoveLookCommand))] private bool _isMakingLook;
+    [ObservableProperty] private string _lookText = "";
+    private bool _syncingLook;
+
+    private static readonly string[] SampleExtensions = ["jpg", "jpeg", "png", "webp", "tif", "tiff", "heic", "heif"];
+
+    private void SyncLook()
+    {
+        var look = _settings.Look ?? new LookSettings();
+        _syncingLook = true;
+        try
+        {
+            LookStatistical = look.Statistical;
+            LookLearned = look.Learned;
+        }
+        finally { _syncingLook = false; }
+        HasStatisticalLook = look.StatisticalTable is not null;
+        HasLearnedLook = look.LearnedTable is not null;
+        HasLook = HasStatisticalLook || HasLearnedLook;
+        RemoveLookCommand.NotifyCanExecuteChanged();
+        if (IsMakingLook) return;
+        LookText = !HasLook ? "None. Choose a film photo whose look you want."
+            : $"From {look.Sample ?? "a sample"}" + (HasLearnedLook || Library.Looks.LearnedAvailable ? "" : ". The learned look needs its model, which isn't installed (see the docs).");
+    }
+
+    partial void OnLookStatisticalChanged(bool value)
+    {
+        if (!_syncingLook && IsLoaded && _settings.Look is { } look) Replace(_settings with { Look = look with { Statistical = value } });
+    }
+
+    partial void OnLookLearnedChanged(bool value)
+    {
+        if (!_syncingLook && IsLoaded && _settings.Look is { } look) Replace(_settings with { Look = look with { Learned = value } });
+    }
+
+    private bool CanChooseLook() => IsLoaded && !IsMakingLook;
+
+    partial void OnIsLoadedChanged(bool value)
+    {
+        ChooseLookCommand.NotifyCanExecuteChanged();
+        RemoveLookCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanChooseLook))]
+    private async Task ChooseLookAsync()
+    {
+        if (Main.Shell is not { } shell) return;
+        var files = await shell.PickFilesAsync("Choose a film photo whose look you want", SampleExtensions);
+        if (files.Count > 0) await MakeLookAsync(files[0]);
+    }
+
+    /// <summary>Reads the look of a sample picture and puts it on, as one undo step. Returns false (with the reason shown) if it can't.</summary>
+    public async Task<bool> MakeLookAsync(string path)
+    {
+        if (!IsLoaded || IsMakingLook) return false;
+        CommitChange();
+        IsMakingLook = true;
+        var name = Path.GetFileName(path);
+        LookText = $"Reading the look of {name}…";
+        var settings = _settings;
+        try
+        {
+            var look = await Task.Run(async () =>
+            {
+                await using var file = File.OpenRead(path);
+                using var sample = await Library.Looks.LoadSampleAsync(file, name);
+                return await Library.Looks.CreateAsync(sample, name, Asset, settings);
+            });
+            if (_disposed) return false;
+            IsMakingLook = false;
+            Replace(_settings with { Look = look });
+            return true;
+        }
+        catch (Exception ex) when (ex is LookException or DevelopException or IOException or UnauthorizedAccessException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
+        {
+            IsMakingLook = false;
+            SyncLook();
+            LookText = $"No look: {ex.Message}";
+            return false;
+        }
+    }
+
+    private bool CanRemoveLook() => IsLoaded && HasLook && !IsMakingLook;
+
+    [RelayCommand(CanExecute = nameof(CanRemoveLook))]
+    private void RemoveLook() => Replace(_settings with { Look = null });
+
     // ---------- recipes ----------
 
     private void LoadRecipes()
@@ -839,6 +997,8 @@ public sealed partial class EditorViewModel : ViewModelBase, IDisposable
         CloseDialogs();
         RecipeName = "";
         KeepWhiteBalance = KeepTone = KeepColour = KeepCurves = KeepDetail = true;
+        // A recipe without a look would remove the look (and what comes after it) from every photo it's applied to.
+        KeepLook = _settings.Look is not null || !_settings.PostCurves.IsIdentity || !_settings.ColorBalance.IsIdentity || !_settings.Grain.IsOff;
         RecipeFormMessage = "";
         IsRecipeFormOpen = true;
     }
@@ -847,7 +1007,8 @@ public sealed partial class EditorViewModel : ViewModelBase, IDisposable
     private void SaveRecipe()
     {
         var sections = (KeepWhiteBalance ? DevelopSections.WhiteBalance : 0) | (KeepTone ? DevelopSections.Tone : 0)
-            | (KeepColour ? DevelopSections.Color : 0) | (KeepCurves ? DevelopSections.Curves : 0) | (KeepDetail ? DevelopSections.Detail : 0);
+            | (KeepColour ? DevelopSections.Color : 0) | (KeepCurves ? DevelopSections.Curves : 0) | (KeepDetail ? DevelopSections.Detail : 0)
+            | (KeepLook ? DevelopSections.Look : 0);
         CommitChange();
         try
         {
@@ -967,6 +1128,7 @@ public sealed partial class RecipeRow : ObservableObject
     private static readonly Dictionary<string, string> PartNames = new()
     {
         ["whiteBalance"] = "white balance", ["tone"] = "tone", ["color"] = "colour", ["curves"] = "curves", ["detail"] = "detail",
+        ["look"] = "film look",
     };
 
     private readonly EditorViewModel _editor;

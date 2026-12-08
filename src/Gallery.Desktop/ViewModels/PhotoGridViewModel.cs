@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Gallery.Core.Services;
 using Gallery.Desktop.Services;
 
@@ -52,6 +53,24 @@ public sealed partial class PhotoGridViewModel : ViewModelBase
 
     /// <summary>Called when a cell is clicked: the grid and the item's index.</summary>
     public Action<PhotoGridViewModel, int>? OpenRequested { get; set; }
+    /// <summary>The selection bar's Collage… button.</summary>
+    public Action<PhotoGridViewModel>? CollageRequested { get; set; }
+
+    // The selection, in the order the items were picked (a collage places them in that order).
+    private readonly List<long> _selected = new();
+    private readonly HashSet<long> _selectedSet = new();
+    private int _lastClicked = -1;
+
+    /// <summary>Clicks select items instead of opening them; the selection bar is on screen.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(SelectionText))] private bool _isSelecting;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(SelectionText), nameof(HasSelection))] private int _selectedCount;
+    public bool HasSelection => SelectedCount > 0;
+    public string SelectionText => SelectedCount == 0 ? "Click photos to select them, Shift-click for a range" : $"{SelectedCount:N0} selected";
+    /// <summary>The selected item ids, in the order they were picked.</summary>
+    public IReadOnlyList<long> SelectedIds => _selected;
+    public bool IsSelected(long itemId) => _selectedSet.Contains(itemId);
+    /// <summary>The keys held when a cell was last pressed (from the view), read by the next click.</summary>
+    public Avalonia.Input.KeyModifiers PressModifiers { get; set; }
     /// <summary>The view's current scroll offset in pixels, so a new layout can keep the first row on screen in place.</summary>
     public Func<double>? ScrollOffset { get; set; }
     /// <summary>Asks the view to scroll: the item index and whether to put its row at the top (else just bring it on screen).</summary>
@@ -82,6 +101,7 @@ public sealed partial class PhotoGridViewModel : ViewModelBase
     {
         var gen = ++_generation;
         var anchor = keepPosition ? Anchor() : 0;
+        if (!keepPosition) StopSelecting(); // other items: the selection would be out of sight
         var query = Query(0);
         var (items, total) = await Task.Run(() => Library.Items.Query(query));
         if (gen != _generation) return;
@@ -98,6 +118,7 @@ public sealed partial class PhotoGridViewModel : ViewModelBase
     public void Clear()
     {
         _generation++;
+        StopSelecting();
         _pages.Clear();
         _loading.Clear();
         Total = 0;
@@ -161,7 +182,73 @@ public sealed partial class PhotoGridViewModel : ViewModelBase
                 if (cell.Item?.Id == itemId) cell.Item = ItemAt(cell.Index);
     }
 
-    internal void Open(int index) => OpenRequested?.Invoke(this, index);
+    internal void Open(int index)
+    {
+        var mods = PressModifiers;
+        PressModifiers = Avalonia.Input.KeyModifiers.None;
+        _ = ClickAsync(index, mods);
+    }
+
+    /// <summary>
+    /// A click on a cell: it opens the item, unless selecting (or with ⌘/Ctrl held), when it selects or unselects it.
+    /// Shift selects everything from the item clicked before.
+    /// </summary>
+    public async Task ClickAsync(int index, Avalonia.Input.KeyModifiers mods)
+    {
+        var range = mods.HasFlag(Avalonia.Input.KeyModifiers.Shift);
+        var toggle = mods.HasFlag(Avalonia.Input.KeyModifiers.Control) || mods.HasFlag(Avalonia.Input.KeyModifiers.Meta);
+        if (!IsSelecting && !range && !toggle) { OpenRequested?.Invoke(this, index); return; }
+        IsSelecting = true;
+        if (range && _lastClicked >= 0 && _lastClicked != index)
+        {
+            var (from, to) = (Math.Min(_lastClicked, index), Math.Max(_lastClicked, index));
+            for (var i = from; i <= to; i++)
+                if (await GetItemAsync(i) is { } it && _selectedSet.Add(it.Id)) _selected.Add(it.Id);
+        }
+        else if (await GetItemAsync(index) is { } item)
+        {
+            if (_selectedSet.Remove(item.Id)) _selected.Remove(item.Id);
+            else { _selectedSet.Add(item.Id); _selected.Add(item.Id); }
+        }
+        _lastClicked = index;
+        ShowSelection();
+    }
+
+    /// <summary>Selects these items (in this order) and shows the selection bar.</summary>
+    public void Select(IEnumerable<long> itemIds)
+    {
+        IsSelecting = true;
+        foreach (var id in itemIds) if (_selectedSet.Add(id)) _selected.Add(id);
+        ShowSelection();
+    }
+
+    [RelayCommand]
+    private void ClearSelection()
+    {
+        _selected.Clear();
+        _selectedSet.Clear();
+        _lastClicked = -1;
+        ShowSelection();
+    }
+
+    /// <summary>The selection bar's Done (or Esc): stops selecting and forgets the selection.</summary>
+    [RelayCommand]
+    public void StopSelecting()
+    {
+        ClearSelection();
+        IsSelecting = false;
+    }
+
+    [RelayCommand]
+    private void Collage() => CollageRequested?.Invoke(this);
+
+    private void ShowSelection()
+    {
+        SelectedCount = _selected.Count;
+        foreach (var row in _realized)
+            foreach (var cell in row.Cells)
+                cell.IsSelected = cell.Item is { } it && _selectedSet.Contains(it.Id);
+    }
 
     internal void OnRealized(PhotoRowViewModel row) => _realized.Add(row);
 

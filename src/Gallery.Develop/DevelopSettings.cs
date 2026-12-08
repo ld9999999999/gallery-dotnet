@@ -16,7 +16,9 @@ public enum DevelopSections
     Curves = 8,
     /// <summary>Noise reduction, sharpening.</summary>
     Detail = 16,
-    All = WhiteBalance | Tone | Color | Curves | Detail,
+    /// <summary>The film look (its tables, which are on, and the level), the colour balance and curves after it, and film grain.</summary>
+    Look = 32,
+    All = WhiteBalance | Tone | Color | Curves | Detail | Look,
 }
 
 public sealed record WhiteBalanceSettings
@@ -50,6 +52,64 @@ public sealed record CurveSettings
     private static bool Same(double[][] a, double[][] b) => a.Length == b.Length && a.Zip(b).All(p => p.First.SequenceEqual(p.Second));
 }
 
+/// <summary>
+/// Colour balance after the film look (see <see cref="Finish"/>), as in Photoshop: for the shadows, midtones and
+/// highlights, how far toward red, green and blue (or their opposites) the colours move.
+/// </summary>
+public sealed record ColorBalanceSettings
+{
+    public BalanceRange Shadows { get; init; } = new();
+    public BalanceRange Midtones { get; init; } = new();
+    public BalanceRange Highlights { get; init; } = new();
+    /// <summary>Keep each pixel's brightness: only its colour moves.</summary>
+    public bool PreserveLuminosity { get; init; } = true;
+
+    [JsonIgnore]
+    public bool IsIdentity => Shadows.IsZero && Midtones.IsZero && Highlights.IsZero;
+}
+
+/// <summary>One tonal range of <see cref="ColorBalanceSettings"/>.</summary>
+public sealed record BalanceRange
+{
+    /// <summary>-100..100: cyan (negative) to red.</summary>
+    public double Red { get; init; }
+    /// <summary>-100..100: magenta (negative) to green.</summary>
+    public double Green { get; init; }
+    /// <summary>-100..100: yellow (negative) to blue.</summary>
+    public double Blue { get; init; }
+
+    [JsonIgnore]
+    public bool IsZero => Red == 0 && Green == 0 && Blue == 0;
+}
+
+/// <summary>
+/// Film grain, the last step of a render (see <see cref="Grain"/>): strongest in the midtones and none at pure black or
+/// white, mostly alike in the three colours, uneven, with a level for each tonal range. Off while the amount is 0.
+/// </summary>
+public sealed record GrainSettings
+{
+    /// <summary>The amount of medium grain, about that of ISO 400 film.</summary>
+    public const double Medium = 50;
+
+    /// <summary>0..100: how strong. 50 is medium grain, about ISO 400 film; 0 is none.</summary>
+    public double Amount { get; init; }
+    /// <summary>0.3..3: the grain's size, in pixels of a 24-megapixel picture (scaled with the size rendered).</summary>
+    public double Size { get; init; } = 0.85;
+    /// <summary>0..100: how uneven: from even grain to patches of coarser grain next to finer ones.</summary>
+    public double Roughness { get; init; } = 50;
+    /// <summary>0..100: how much grain each colour has of its own (as film's dye clouds) instead of all three alike.</summary>
+    public double Color { get; init; } = 12;
+    /// <summary>0..100: the grain's level in the shadows.</summary>
+    public double Shadows { get; init; } = 80;
+    /// <summary>0..100: the grain's level in the midtones.</summary>
+    public double Midtones { get; init; } = 100;
+    /// <summary>0..100: the grain's level in the highlights.</summary>
+    public double Highlights { get; init; } = 60;
+
+    [JsonIgnore]
+    public bool IsOff => Amount <= 0 || Shadows <= 0 && Midtones <= 0 && Highlights <= 0;
+}
+
 public sealed record NoiseReductionSettings
 {
     /// <summary>0..100.</summary>
@@ -66,6 +126,45 @@ public sealed record SharpeningSettings
     public double Radius { get; init; } = 1.0;
     /// <summary>0..100: how much of the flat areas (sky, skin) are left unsharpened.</summary>
     public double Masking { get; init; }
+}
+
+/// <summary>
+/// A film look made from a sample photo (see <see cref="FilmLook"/>): a statistical match and a learned look, each
+/// switched on or off, with one level for how far they move the picture. The tables are kept here, so the look needs
+/// nothing else wherever the settings go.
+/// </summary>
+public sealed record LookSettings
+{
+    public const double MaxLevel = 100;
+
+    /// <summary>The sample's file name, shown in the editor.</summary>
+    public string? Sample { get; init; }
+    public bool Statistical { get; init; }
+    public bool Learned { get; init; }
+    /// <summary>0..100: how much of the look is applied.</summary>
+    public double Level { get; init; } = 100;
+    /// <summary>The statistical match (<see cref="FilmLook.Encode"/>).</summary>
+    public string? StatisticalTable { get; init; }
+    /// <summary>The learned look (<see cref="FilmLook.Encode"/>), when the model was there to make it.</summary>
+    public string? LearnedTable { get; init; }
+
+    [JsonIgnore]
+    public bool IsIdentity => Level <= 0 || !(Statistical && StatisticalTable is not null || Learned && LearnedTable is not null);
+
+    public LookSettings Clamped()
+    {
+        var statistical = FilmLook.IsTable(StatisticalTable) ? StatisticalTable : null;
+        var learned = FilmLook.IsTable(LearnedTable) ? LearnedTable : null;
+        return new LookSettings
+        {
+            Sample = statistical is null && learned is null ? null : Sample?.Trim() is { Length: > 0 } name ? name[..Math.Min(200, name.Length)] : null,
+            Statistical = Statistical && statistical is not null,
+            Learned = Learned && learned is not null,
+            Level = double.IsFinite(Level) ? Math.Clamp(Level, 0, MaxLevel) : 100,
+            StatisticalTable = statistical,
+            LearnedTable = learned,
+        };
+    }
 }
 
 /// <summary>
@@ -150,6 +249,14 @@ public sealed record DevelopSettings
     public NoiseReductionSettings NoiseReduction { get; init; } = new();
     public SharpeningSettings Sharpening { get; init; } = new();
     public CropSettings Crop { get; init; } = new();
+    /// <summary>Curves on the result of the film look and colour balance: the last change to the colours.</summary>
+    public CurveSettings PostCurves { get; init; } = new();
+    /// <summary>Colour balance on the result of the film look.</summary>
+    public ColorBalanceSettings ColorBalance { get; init; } = new();
+    /// <summary>Film grain on the finished picture.</summary>
+    public GrainSettings Grain { get; init; } = new();
+    /// <summary>The film look, or null for none (left out of the JSON).</summary>
+    public LookSettings? Look { get; init; }
 
     public static DevelopSettings Parse(string json) => (JsonSerializer.Deserialize(json, DevelopJson.Default.DevelopSettings) ?? new DevelopSettings()).Clamped();
 
@@ -176,7 +283,26 @@ public sealed record DevelopSettings
             Masking = Math.Clamp(Sharpening?.Masking ?? 0, 0, 100),
         },
         Crop = (Crop ?? new CropSettings()).Clamped(),
+        PostCurves = new CurveSettings { Rgb = Points(PostCurves?.Rgb), Red = Points(PostCurves?.Red), Green = Points(PostCurves?.Green), Blue = Points(PostCurves?.Blue) },
+        ColorBalance = new ColorBalanceSettings
+        {
+            Shadows = Range(ColorBalance?.Shadows), Midtones = Range(ColorBalance?.Midtones), Highlights = Range(ColorBalance?.Highlights),
+            PreserveLuminosity = ColorBalance?.PreserveLuminosity ?? true,
+        },
+        Grain = new GrainSettings
+        {
+            Amount = P(Grain?.Amount, 0), Size = F(Grain?.Size, 0.85, 0.3, 3), Roughness = P(Grain?.Roughness, 50), Color = P(Grain?.Color, 12),
+            Shadows = P(Grain?.Shadows, 80), Midtones = P(Grain?.Midtones, 100), Highlights = P(Grain?.Highlights, 60),
+        },
+        Look = Look?.Clamped() is { } look && (look.StatisticalTable ?? look.LearnedTable) is not null ? look : null,
     };
+
+    private static BalanceRange Range(BalanceRange? r) => new() { Red = C(r?.Red, 100), Green = C(r?.Green, 100), Blue = C(r?.Blue, 100) };
+
+    /// <summary>A 0..100 value, or the fallback when it is missing or not a number.</summary>
+    private static double P(double? v, double fallback) => F(v, fallback, 0, 100);
+
+    private static double F(double? v, double fallback, double min, double max) => v is { } x && double.IsFinite(x) ? Math.Clamp(x, min, max) : fallback;
 
     private static double C(double? v, double limit) => v is { } x && double.IsFinite(x) ? Math.Clamp(x, -limit, limit) : 0;
 
@@ -203,5 +329,9 @@ public sealed record DevelopSettings
         Curves = sections.HasFlag(DevelopSections.Curves) ? other.Curves : Curves,
         NoiseReduction = sections.HasFlag(DevelopSections.Detail) ? other.NoiseReduction : NoiseReduction,
         Sharpening = sections.HasFlag(DevelopSections.Detail) ? other.Sharpening : Sharpening,
+        Look = sections.HasFlag(DevelopSections.Look) ? other.Look : Look,
+        PostCurves = sections.HasFlag(DevelopSections.Look) ? other.PostCurves : PostCurves,
+        ColorBalance = sections.HasFlag(DevelopSections.Look) ? other.ColorBalance : ColorBalance,
+        Grain = sections.HasFlag(DevelopSections.Look) ? other.Grain : Grain,
     };
 }

@@ -1,8 +1,8 @@
 // Photo editor worker: runs Gallery.Develop (WebAssembly, built into /editor) off the page's thread.
 // Messages in: {id, type: 'load', url} | {id, type: 'fit', w, h} | {id, type: 'render', settings (JSON), quick, whole}
-//   | {id, type: 'loadDetail', url, scale} | {id, type: 'renderDetail', settings}.
+//   | {id, type: 'loadDetail', url, key, x, y, w, h, scale} | {id, type: 'renderDetail', settings}.
 // Messages out: {id, type: 'loaded', header} | {id, type: 'fitted', w, h} | {id, type: 'frame', w, h, viewW, viewH, pixels, histogram, ms}
-//   | {id, type: 'detailLoaded', w, h} | {id, type: 'detailSkipped'} | {id, type: 'frame', w, h, scale, detail: true, pixels, ms}
+//   | {id, type: 'detailLoaded', w, h, fetched, bytes} | {id, type: 'detailSkipped'} | {id, type: 'frame', w, h, scale, detail: true, pixels, ms}
 //   | {id, type: 'error', message}.
 import { dotnet } from './editor/_framework/dotnet.js';
 
@@ -37,15 +37,23 @@ self.onmessage = async e => {
       size = { w, h };
       self.postMessage({ id: m.id, type: 'fitted', w, h });
     } else if (m.type === 'loadDetail') {
+      // The 100% view is joined from full-resolution tiles kept here (DetailTiles); only the missing ones are fetched,
+      // in one request. m.url is the tiles address with the crop; m.key says what the tiles are of.
       const n = ++detailRequests;
-      const r = await fetch(m.url, { credentials: 'same-origin' });
-      if (!r.ok) throw new Error(await problem(r));
-      const bytes = new Uint8Array(await r.arrayBuffer());
-      // Crops can arrive out of order: one asked for since replaces this one.
+      const missing = api.MissingTiles(m.key, m.x, m.y, m.w, m.h);
+      let fetched = 0, bytes = 0;
+      if (missing) {
+        const r = await fetch(`${m.url}${m.url.includes('?') ? '&' : '?'}t=${missing}`, { credentials: 'same-origin' });
+        if (!r.ok) throw new Error(await problem(r));
+        const batch = new Uint8Array(await r.arrayBuffer());
+        bytes = batch.length;
+        fetched = api.PutTiles(m.key, batch); // kept even if a newer view was asked for meanwhile: it may need them too
+      }
+      // Views can finish out of order: one asked for since replaces this one.
       if (n !== detailRequests) { self.postMessage({ id: m.id, type: 'detailSkipped' }); return; }
-      const [w, h] = api.LoadDetail(bytes).split(',').map(Number);
+      const [w, h] = api.ComposeDetail(m.x, m.y, m.w, m.h).split(',').map(Number);
       detail = { w, h, scale: m.scale || 1 };
-      self.postMessage({ id: m.id, type: 'detailLoaded', w, h });
+      self.postMessage({ id: m.id, type: 'detailLoaded', w, h, fetched, bytes });
     } else if (m.type === 'renderDetail') {
       const t0 = performance.now();
       const pixels = new Uint8ClampedArray(api.RenderDetail(m.settings));

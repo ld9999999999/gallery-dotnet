@@ -99,6 +99,44 @@ internal static class EditorSliders
     }
 
     /// <summary>
+    /// The colour balance sliders (after the film look) for the tonal range that <paramref name="range"/> gives: 0 shadows,
+    /// 1 midtones, 2 highlights. As in the web editor.
+    /// </summary>
+    public static IReadOnlyList<SliderViewModel> Balance(Func<int> range, Action<SliderViewModel, double> changed)
+    {
+        static BalanceRange Get(ColorBalanceSettings b, int r) => r switch { 0 => b.Shadows, 1 => b.Midtones, _ => b.Highlights };
+        static ColorBalanceSettings Put(ColorBalanceSettings b, int r, BalanceRange v) =>
+            r switch { 0 => b with { Shadows = v }, 1 => b with { Midtones = v }, _ => b with { Highlights = v } };
+        SliderViewModel S(string label, Func<BalanceRange, double> get, Func<BalanceRange, double, BalanceRange> set) =>
+            new(label, -100, 100, 1, s => get(Get(s.ColorBalance, range())),
+                (s, v) => s with { ColorBalance = Put(s.ColorBalance, range(), set(Get(s.ColorBalance, range()), v)) }, Signed, changed);
+        return
+        [
+            S("Cyan – Red", r => r.Red, (r, v) => r with { Red = v }),
+            S("Magenta – Green", r => r.Green, (r, v) => r with { Green = v }),
+            S("Yellow – Blue", r => r.Blue, (r, v) => r with { Blue = v }),
+        ];
+    }
+
+    /// <summary>Film grain on the finished picture, as in the web editor: an amount of 50 is medium grain (about ISO 400 film).</summary>
+    public static IReadOnlyList<SliderViewModel> Grain(Action<SliderViewModel, double> changed)
+    {
+        SliderViewModel S(string label, double min, double max, double step, Func<GrainSettings, double> get, Func<GrainSettings, double, GrainSettings> set,
+            Func<double, string>? format = null) =>
+            new(label, min, max, step, s => get(s.Grain), (s, v) => s with { Grain = set(s.Grain, v) }, format ?? Whole, changed);
+        return
+        [
+            S("Amount", 0, 100, 1, g => g.Amount, (g, v) => g with { Amount = v }),
+            S("Size", 0.3, 3, 0.05, g => g.Size, (g, v) => g with { Size = v }, v => v.ToString("0.00", CultureInfo.CurrentCulture)),
+            S("Roughness", 0, 100, 1, g => g.Roughness, (g, v) => g with { Roughness = v }),
+            S("Colour", 0, 100, 1, g => g.Color, (g, v) => g with { Color = v }),
+            S("Shadows", 0, 100, 1, g => g.Shadows, (g, v) => g with { Shadows = v }),
+            S("Midtones", 0, 100, 1, g => g.Midtones, (g, v) => g with { Midtones = v }),
+            S("Highlights", 0, 100, 1, g => g.Highlights, (g, v) => g with { Highlights = v }),
+        ];
+    }
+
+    /// <summary>
     /// The crop panel's Straighten slider: the picture's rotation in degrees. Changes go to <paramref name="changed"/>,
     /// which also fits the crop frame to the new angle.
     /// </summary>

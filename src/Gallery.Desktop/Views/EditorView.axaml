@@ -108,6 +108,7 @@
             <CheckBox IsChecked="{Binding KeepColour}" Content="Colour (saturation, vibrance)" />
             <CheckBox IsChecked="{Binding KeepCurves}" Content="Curves" />
             <CheckBox IsChecked="{Binding KeepDetail}" Content="Detail (noise reduction, sharpening)" />
+            <CheckBox IsChecked="{Binding KeepLook}" Content="Film look, with the colour balance, curves and grain after it" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Classes="accent" Content="Save" Command="{Binding SaveRecipeCommand}" />
               <Button Content="Cancel" Command="{Binding CloseDialogCommand}" />
@@ -217,6 +218,81 @@
           </StackPanel>
           <v:CurveEditor x:Name="Curve" HorizontalAlignment="Left" Points="{Binding CurvePoints}" Stroke="{Binding CurveColour}" Histogram="{Binding Histogram}" />
           <TextBlock Classes="help" Text="Click to add a point, drag to move it, double-click to remove it." />
+
+          <!-- Film look, as the web editor's -->
+          <TextBlock Classes="section" Text="Film look" Margin="0,12,0,0" />
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Button x:Name="ChooseLookButton" Content="Choose a sample…" Command="{Binding ChooseLookCommand}"
+                    ToolTip.Tip="Take the look of a film photo: its blacks and whites, colour and tints" />
+            <Button Content="Remove" Command="{Binding RemoveLookCommand}" ToolTip.Tip="No film look" />
+            <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsMakingLook}" Width="40" MinWidth="40" Height="4" VerticalAlignment="Center" />
+          </StackPanel>
+          <TextBlock x:Name="LookState" Classes="help" Text="{Binding LookText}" />
+          <CheckBox x:Name="LookStatisticalBox" IsChecked="{Binding LookStatistical}" IsEnabled="{Binding HasStatisticalLook}" Content="Statistical match"
+                    ToolTip.Tip="The sample's black and white levels, colourfulness and tints, whatever its subject" />
+          <CheckBox x:Name="LookLearnedBox" IsChecked="{Binding LookLearned}" IsEnabled="{Binding HasLearnedLook}" Content="Learned look (SA-LUT)"
+                    ToolTip.Tip="SA-LUT, a learned model, reads the sample's whole colour rendering; made for this photo as edited when the sample was chosen" />
+          <StackPanel DataContext="{Binding LookLevel}" x:DataType="vm:SliderViewModel"
+                      IsEnabled="{Binding $parent[v:EditorView].((vm:EditorViewModel)DataContext).HasLook}">
+            <DockPanel Margin="0,2,0,0">
+              <TextBlock DockPanel.Dock="Right" FontSize="12" Text="{Binding Text}" />
+              <TextBlock Classes="label" Text="{Binding Label}" />
+            </DockPanel>
+            <Slider x:Name="LookLevelSlider" Classes="edit" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Value="{Binding Value}"
+                    SmallChange="{Binding Step}" LargeChange="{Binding LargeStep}" TickFrequency="{Binding Step}" IsSnapToTickEnabled="True"
+                    ToolTip.Tip="How far the look moves the picture" />
+          </StackPanel>
+
+          <!-- After the film look, as in the web editor: colour balance, then curves -->
+          <TextBlock Classes="section" Text="Colour balance" Margin="0,12,0,0" />
+          <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,2,0,2">
+            <RadioButton Classes="chip" GroupName="ToneRange" Content="Shadows" IsChecked="{Binding IsShadowsRange}" />
+            <RadioButton Classes="chip" GroupName="ToneRange" Content="Midtones" IsChecked="{Binding IsMidtonesRange}" />
+            <RadioButton Classes="chip" GroupName="ToneRange" Content="Highlights" IsChecked="{Binding IsHighlightsRange}" />
+          </StackPanel>
+          <ItemsControl x:Name="BalanceSliders" ItemsSource="{Binding Balance}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SliderViewModel">
+                <StackPanel>
+                  <DockPanel Margin="0,2,0,0">
+                    <TextBlock DockPanel.Dock="Right" FontSize="12" Text="{Binding Text}" />
+                    <TextBlock Classes="label" Text="{Binding Label}" />
+                  </DockPanel>
+                  <Slider Classes="edit" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Value="{Binding Value}"
+                          SmallChange="{Binding Step}" LargeChange="{Binding LargeStep}" TickFrequency="{Binding Step}" IsSnapToTickEnabled="True" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <CheckBox x:Name="PreserveLuminosityBox" IsChecked="{Binding PreserveLuminosity}" Content="Preserve luminosity"
+                    ToolTip.Tip="Only the colour moves; each pixel keeps its brightness" />
+
+          <TextBlock Classes="section" Text="Curves after the look" Margin="0,12,0,0" />
+          <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,2,0,6">
+            <RadioButton Classes="chip" GroupName="PostCurve" Content="RGB" IsChecked="{Binding IsRgbPostCurve}" />
+            <RadioButton Classes="chip" GroupName="PostCurve" Content="Red" IsChecked="{Binding IsRedPostCurve}" />
+            <RadioButton Classes="chip" GroupName="PostCurve" Content="Green" IsChecked="{Binding IsGreenPostCurve}" />
+            <RadioButton Classes="chip" GroupName="PostCurve" Content="Blue" IsChecked="{Binding IsBluePostCurve}" />
+          </StackPanel>
+          <v:CurveEditor x:Name="PostCurve" HorizontalAlignment="Left" Points="{Binding PostCurvePoints}" Stroke="{Binding PostCurveColour}" Histogram="{Binding Histogram}" />
+          <TextBlock Classes="help" Text="The last change to the colours: set the levels and contrast the look leaves." />
+
+          <TextBlock Classes="section" Text="Film grain" Margin="0,12,0,0" />
+          <ItemsControl x:Name="GrainSliders" ItemsSource="{Binding Grain}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SliderViewModel">
+                <StackPanel>
+                  <DockPanel Margin="0,2,0,0">
+                    <TextBlock DockPanel.Dock="Right" FontSize="12" Text="{Binding Text}" />
+                    <TextBlock Classes="label" Text="{Binding Label}" />
+                  </DockPanel>
+                  <Slider Classes="edit" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Value="{Binding Value}"
+                          SmallChange="{Binding Step}" LargeChange="{Binding LargeStep}" TickFrequency="{Binding Step}" IsSnapToTickEnabled="True" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="help" Text="Grain on the finished picture: strongest in the midtones, none in pure black or white. An amount of 50 is medium grain, about ISO 400 film." />
 
           <TextBlock Classes="section" Text="Recipes" Margin="0,12,0,0" />
           <DockPanel>

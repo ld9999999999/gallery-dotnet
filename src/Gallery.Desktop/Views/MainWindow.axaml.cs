@@ -53,6 +53,11 @@ public partial class MainWindow : Window, IDesktopShell
     private void OnKey(object? sender, KeyEventArgs e)
     {
         if (DataContext is MainViewModel { Slideshow: { } show }) { OnSlideshowKey(show, e); return; }
+        if (DataContext is MainViewModel { Collage: { } collage })
+        {
+            if (e.Key == Key.Escape) { collage.CloseCommand.Execute(null); e.Handled = true; }
+            return;
+        }
         if (DataContext is MainViewModel { Editor: { } editor }) { OnEditorKey(editor, e); return; }
         if (DataContext is not MainViewModel { Viewer: { } v }) { OnGalleryKey(e); return; }
         if (e.Key != Key.Escape && (e.Source is TextBox || FocusManager?.GetFocusedElement() is TextBox)) return; // the user is typing a name
@@ -99,12 +104,19 @@ public partial class MainWindow : Window, IDesktopShell
     }
 
     /// <summary>
-    /// Page Up and Down, Home and End scroll the gallery on screen (the photo grid, or the albums, years or people), like
+    /// Esc stops selecting. Page Up and Down, Home and End scroll the gallery on screen (the photo grid, or the albums, years or people), like
     /// a web page, wherever the focus is. Avalonia's scroll views ignore these keys. Skip this while
     /// typing in a text box (Home and End move the caret there) or choosing in a menu.
     /// </summary>
     private void OnGalleryKey(KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && DataContext is MainViewModel { TabGrid: { IsSelecting: true } grid }
+            && !(e.Source is TextBox || FocusManager?.GetFocusedElement() is TextBox))
+        {
+            grid.StopSelecting(); // Esc: stop selecting
+            e.Handled = true;
+            return;
+        }
         if (e.Key is not (Key.PageUp or Key.PageDown or Key.Home or Key.End) || e.KeyModifiers != KeyModifiers.None) return;
         var focused = FocusManager?.GetFocusedElement();
         if (e.Source is TextBox || focused is TextBox or ComboBox or ComboBoxItem) return;

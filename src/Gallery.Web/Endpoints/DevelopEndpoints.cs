@@ -60,6 +60,29 @@ public static class DevelopEndpoints
             return Results.Ok(EditResponse(null, a.IsRaw == 1));
         });
 
+        // A film look from a sample picture (multipart: sample, and settings as JSON, the edit so far). The learned look,
+        // when its model is installed, is made for this photo as those settings render it.
+        g.MapPost("/{id:long}/develop/look", async (long id, HttpRequest request, ItemRepository repo, EditService edits, LookService looks, CancellationToken ct) =>
+        {
+            if (repo.GetAsset(id) is not { } a) return Results.NotFound();
+            if (!request.HasFormContentType) return Results.BadRequest("send the sample as multipart form data");
+            var form = await request.ReadFormAsync(ct);
+            if (form.Files.GetFile("sample") is not { Length: > 0 } file) return Results.BadRequest("choose a sample picture");
+            if (file.Length > 100L << 20) return Results.BadRequest("the sample is larger than 100 MB");
+            DevelopSettings settings;
+            try { settings = form.TryGetValue("settings", out var json) && !string.IsNullOrWhiteSpace(json) ? DevelopSettings.Parse(json!) : edits.Get(id)?.Settings ?? DevelopSettings.DefaultFor(a.IsRaw == 1); }
+            catch (JsonException ex) { return Results.BadRequest($"settings are not valid: {ex.Message}"); }
+            try
+            {
+                await using var stream = file.OpenReadStream();
+                using var sample = await looks.LoadSampleAsync(stream, file.FileName, ct);
+                var look = await looks.CreateAsync(sample, file.FileName, a, settings, ct);
+                return Results.Ok(new { look = JsonDocument.Parse(JsonSerializer.Serialize(look, DevelopJson.Default.LookSettings)).RootElement, learnedAvailable = looks.LearnedAvailable });
+            }
+            catch (LookException ex) { return Results.Problem(ex.Message, statusCode: 422); }
+            catch (DevelopException ex) { return Results.Problem(ex.Message, statusCode: 422); }
+        });
+
         // Delete an edit exported to the gallery, so it can be exported again. Only the editor's own files, never originals.
         g.MapDelete("/{id:long}/file", (long id, ItemRepository repo, ExportService exports) =>
             exports.DeleteEdit(id) is { } itemId ? Results.Ok(new { itemId, primaryAssetId = repo.Get(itemId)?.Item.PrimaryAssetId })
@@ -84,6 +107,34 @@ public static class DevelopEndpoints
                 return Results.Ok(new { width = w, height = h, bytes });
             }
             catch (DevelopException ex) { return Results.Problem(ex.Message, statusCode: 422); }
+        });
+
+        // Tiles of the full-resolution picture for the editor's 100% view (DetailTiles): t=col_row,col_row,… and the
+        // editor's crop as for /develop/crop. One batch per view, of only the tiles the browser doesn't have yet.
+        g.MapGet("/{id:long}/develop/tiles", async (long id, string t, double? angle, double? left, double? top, double? right, double? bottom,
+            ItemRepository repo, DevelopService develop, HttpContext ctx, CancellationToken ct) =>
+        {
+            var a = repo.GetAsset(id);
+            if (a is null) return Results.NotFound();
+            var tiles = new List<(int, int)>();
+            foreach (var part in t.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var cr = part.Split('_');
+                if (cr.Length != 2 || !int.TryParse(cr[0], out var col) || !int.TryParse(cr[1], out var row)) return Results.BadRequest($"\"{part}\" is not a tile (col_row)");
+                tiles.Add((col, row));
+            }
+            if (tiles.Count is 0 or > DetailTiles.MaxBatch) return Results.BadRequest($"ask for 1 to {DetailTiles.MaxBatch} tiles");
+            var (rotation, squeeze) = repo.GetViewForAsset(id);
+            var crop = new CropSettings { Angle = angle ?? 0, Left = left ?? 0, Top = top ?? 0, Right = right ?? 1, Bottom = bottom ?? 1 };
+            byte[] bytes;
+            try { bytes = await develop.GetTilesAsync(a, rotation, squeeze, crop, tiles, ct); }
+            catch (DevelopException ex) { return Results.Problem(ex.Message, statusCode: 422); }
+            ctx.Response.Headers.CacheControl = "private, no-cache";
+            if (!AcceptsGzip(ctx)) return Results.Bytes(bytes, DevelopFile.MediaType);
+            using var ms = new MemoryStream();
+            await using (var gz = new GZipStream(ms, CompressionLevel.Optimal, leaveOpen: true)) await gz.WriteAsync(bytes, ct);
+            ctx.Response.Headers.ContentEncoding = "gzip";
+            return Results.Bytes(ms.ToArray(), DevelopFile.MediaType);
         });
 
         // A full-resolution part of the upright picture, for the 100% view. With angle, left, top, right and bottom (the

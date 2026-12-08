@@ -14,6 +14,8 @@ public partial class PhotoGridView : UserControl
     {
         InitializeComponent();
         RowsList.SizeChanged += (_, e) => { if (e.WidthChanged) _vm?.SetWidth(e.NewSize.Width); };
+        // A cell's click doesn't say which keys were held, so note them as it is pressed: ⌘/Ctrl and Shift select.
+        RowsList.AddHandler(PointerPressedEvent, (_, e) => { if (_vm is not null) _vm.PressModifiers = e.KeyModifiers; }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
     }
 
     protected override void OnDataContextChanged(EventArgs e)

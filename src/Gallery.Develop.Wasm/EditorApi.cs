@@ -29,6 +29,8 @@ public static partial class EditorApi
     {
         _source = _shaped = LinearImage.FromGdev(gdev);
         _shapedFor = new CropSettings();
+        Tiles.Use(""); // another photo: the tiles kept for the last one go
+        _detail = null;
         _view = _quick = _wholeView = _wholeQuick = null;
         return JsonSerializer.Serialize(_source.Header, DevelopJson.Default.DevelopHeader);
     }
@@ -102,16 +104,33 @@ public static partial class EditorApi
 
     private static LinearImage? _detail;
     private static byte[] _detailRgba = [];
+    private static readonly DetailTiles Tiles = new();
+    private static string _tilesKey = "";
 
-    /// <summary>Reads a full-resolution crop (.gdev) for the 100% view. Returns "width,height".</summary>
+    /// <summary>
+    /// The tiles the 100% view of a region still needs, as "col_row,col_row,…" (empty when all are kept).
+    /// <paramref name="key"/> says what the tiles are of (the photo and its crop); another key drops those kept.
+    /// </summary>
     [JSExport]
-    public static string LoadDetail(byte[] gdev)
+    public static string MissingTiles(string key, int x, int y, int width, int height)
     {
-        _detail = LinearImage.FromGdev(gdev);
+        Tiles.Use(_tilesKey = key);
+        return string.Join(",", Tiles.Missing(x, y, width, height).Select(t => $"{t.Col}_{t.Row}"));
+    }
+
+    /// <summary>Keeps a batch of tiles from the server. A batch for another key (the crop changed meanwhile) is dropped. Returns how many were kept.</summary>
+    [JSExport]
+    public static int PutTiles(string key, byte[] batch) => key == _tilesKey ? Tiles.PutBatch(batch) : 0;
+
+    /// <summary>Joins the kept tiles into the region for <see cref="RenderDetail"/>. Returns "width,height".</summary>
+    [JSExport]
+    public static string ComposeDetail(int x, int y, int width, int height)
+    {
+        _detail = Tiles.Compose(x, y, width, height);
         return $"{_detail.Width},{_detail.Height}";
     }
 
-    /// <summary>Renders the 100% crop. Highlights and shadows are judged on the whole picture, as in the preview.</summary>
+    /// <summary>Renders the 100% view's region. Highlights and shadows are judged on the whole picture, as in the preview.</summary>
     [JSExport]
     public static byte[] RenderDetail(string settingsJson)
     {

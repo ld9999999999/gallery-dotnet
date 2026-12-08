@@ -49,6 +49,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     [ObservableProperty] private ViewerViewModel? _viewer;
     [ObservableProperty] private EditorViewModel? _editor;
     [ObservableProperty] private SlideshowViewModel? _slideshow;
+    [ObservableProperty] private CollageViewModel? _collage;
     [ObservableProperty] private string _statusText = "Opening the library…";
     [ObservableProperty] private string _libraryText = "";
     [ObservableProperty] private bool _isBusy = true;
@@ -111,6 +112,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             g.SetThumbSize(ThumbSize);
             g.OpenRequested = (grid, index) => _ = OpenViewerAsync(grid, index);
+            g.CollageRequested = grid => _ = OpenCollageAsync(grid);
         }
         await SettingsPage.LoadAsync();
         await Task.WhenAll(AllPhotos.LoadAsync(), Albums.RefreshAsync(), Years.RefreshAsync(), People.RefreshAsync());
@@ -125,6 +127,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public async Task ReopenLibraryAsync(DesktopSettings next)
     {
         CloseSlideshow();
+        CloseCollage();
         CloseEditor();
         CloseViewer();
         var old = Library;
@@ -154,7 +157,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     }
 
     /// <summary>The grid on the tab shown; none on the Settings tab.</summary>
-    private PhotoGridViewModel? TabGrid => SelectedTab switch
+    internal PhotoGridViewModel? TabGrid => SelectedTab switch
     {
         AllPhotosTab => AllPhotos?.Grid,
         AlbumsTab => Albums?.Grid,
@@ -207,6 +210,39 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (show.Index < 0) return;
         if (Viewer is { } viewer && viewer.Grid == show.Grid) _ = viewer.ShowAsync(show.Index);
         else { show.Grid.Pin(-1); show.Grid.BringIntoView(show.Index); }
+    }
+
+    /// <summary>
+    /// The Collage… button: the collage maker for the photos selected in the tab, or, with none selected, starts
+    /// selecting there.
+    /// </summary>
+    [RelayCommand]
+    private Task CollageAsync()
+    {
+        if (TabGrid is not { } grid) { StatusText = "Open a tab of photos to make a collage"; return Task.CompletedTask; }
+        if (grid.HasSelection) return OpenCollageAsync(grid);
+        grid.IsSelecting = true;
+        StatusText = $"Select up to {Gallery.Core.Services.Collage.MaxPhotos} photos, then press Collage… in the bar below";
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Opens the collage maker for the photos selected in a grid, in the order they were picked.</summary>
+    public async Task OpenCollageAsync(PhotoGridViewModel grid)
+    {
+        if (Library is not { } lib || !grid.HasSelection) return;
+        Collage?.Dispose();
+        var collage = new CollageViewModel(this, lib, grid.SelectedIds.ToList(), Settings.Collage);
+        Collage = collage;
+        await collage.LoadAsync();
+    }
+
+    /// <summary>Closes the collage maker; the selection stays, to change it and try again.</summary>
+    public void CloseCollage()
+    {
+        if (Collage is not { } collage) return;
+        Collage = null;
+        collage.Dispose();
+        SaveSettings();
     }
 
     /// <summary>Shows a person's photos in the People tab (from the viewer's list of people in a photo).</summary>

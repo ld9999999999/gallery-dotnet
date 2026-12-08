@@ -36,6 +36,7 @@ public static class GalleryCore
         services.AddSingleton<Services.Develop.DevelopService>();
         services.AddSingleton<EditService>();
         services.AddSingleton<RecipeService>();
+        services.AddSingleton<Services.Develop.LookService>();
         services.AddSingleton<Services.Develop.ExportService>();
         services.AddHostedService(sp => sp.GetRequiredService<Services.Develop.ExportService>());
         services.AddSingleton<BackgroundCpu>();

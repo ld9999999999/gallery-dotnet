@@ -30,6 +30,7 @@ public partial class EditorView : UserControl
         AddHandler(PointerReleasedEvent, (_, _) => EndGesture(), RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerCaptureLostEvent, (_, _) => EndGesture(), RoutingStrategies.Tunnel, handledEventsToo: true);
         Curve.PointsEdited += (_, points) => _vm?.SetCurve(points);
+        PostCurve.PointsEdited += (_, points) => _vm?.SetPostCurve(points);
 
         BeforeButton.AddHandler(PointerPressedEvent, (_, _) => Compare(true), RoutingStrategies.Tunnel, handledEventsToo: true);
         BeforeButton.AddHandler(PointerReleasedEvent, (_, _) => Compare(false), RoutingStrategies.Tunnel, handledEventsToo: true);

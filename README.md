@@ -70,6 +70,11 @@ Face finding uses [InsightFace](https://github.com/deepinsight/insightface) mode
 this repository. Turn faces on in **Admin → Faces** and Gallery will download them. The models are
 free for private use only.
 
+The photo editor's learned film look uses [SA-LUT](https://github.com/Ry3nG/SA-LUT), which is free for
+non-commercial use only. Gallery doesn't download it: build `look-sa-lut.onnx` with
+[tools/LookModel](tools/LookModel/README.md) and put it in `{DataDir}/models/looks/`. Without it, the
+editor offers the statistical film look only.
+
 ### Install the tools
 
 **macOS** (with [Homebrew](https://brew.sh)):
@@ -453,6 +458,8 @@ Most of this works the same in the browser and the desktop app.
   files) and what Gallery is doing now: scan, thumbnails and video conversion. Click the duplicates or
   variations figure to see those items.
 - In the desktop app, Page Up, Page Down, Home and End scroll the grid.
+- In the desktop app, ⌘-click (Ctrl-click) selects items and Shift-click selects a range; `Esc` stops
+  selecting. A selection is used for collages.
 
 ### The viewer
 
@@ -468,6 +475,7 @@ Click an item to open it.
 | `F` | Show face boxes (web) |
 | `V` | Show a 360° photo flat |
 | `E` | Edit the photo |
+| `S` | Start a slideshow from this item |
 | `Esc` | Close |
 
 - The info panel shows the camera, lens, exposure settings, date and a map link for the location. **All
@@ -552,6 +560,16 @@ JPEG and HEIC photos. It saves your settings alongside the original.
 - **Detail:** noise reduction and sharpening. Check these at 100%.
 - **Crop and straighten** (`C`): drag the frame or its edges, pick a ratio, and use the Straighten
   slider to level the horizon. Press Enter or Esc when done.
+- **Film look:** choose a sample picture, such as a film photo, whose look you want. **Statistical match**
+  copies its black level, colourfulness and tints; **Learned look (SA-LUT)** uses a neural network and
+  needs its model (see below). Turn either or both on, and set how strong the look is with **Level**.
+- **Colour balance** and **Curves after the look:** correct what the look does to the levels and colours.
+  Colour balance moves the shadows, midtones or highlights toward red, green or blue (or their opposites);
+  with **Preserve luminosity** on, only the colour changes. These work without a look too.
+- **Film grain:** the last step, so photos look less digitally flat. Like film grain, it is strongest in the
+  midtones and leaves pure black and white clean. **Amount** 50 is medium grain, about ISO 400 film; set **Size**,
+  **Roughness**, **Colour**, and its level in the **Shadows**, **Midtones** and **Highlights**. Recipes carry it
+  with the film look.
 
 | Key | Action |
 | --- | --- |
@@ -569,13 +587,34 @@ recipe…** in the selection bar. Undo is available for 10 seconds afterwards.
 
 ### Collages
 
-Select up to 9 photos and press **Collage…** in the selection bar (web). Gallery lays them out without
+Select up to 9 photos and press **Collage…** in the selection bar. Gallery lays them out without
 cropping, and **Rearrange** shows other layouts. Set the width, the gap between photos, the background
 colour and a border. **Download** will output a JPEG version, up to 10000 pixels wide.
 
+In the desktop app, select photos with ⌘-click (Ctrl-click on Windows and Linux) and Shift-click for a
+range, or press **Collage…** at the top right to start selecting with plain clicks. A bar at the bottom
+counts them; press **Collage…** there. **Save…** asks where to save the JPEG and remembers the folder.
+`Esc` closes the collage maker (your selection stays), and `Esc` again stops selecting.
+
+### Slideshow
+
+Press **Slideshow** in the top bar (web; **▶** on a phone) to show the items in the grid one after another,
+from the first one on screen. **Slideshow…** in the selection bar shows only the selected items, and the
+**▶** button in the viewer (or `S`) starts from the item on screen. Choose:
+
+- how long each photo stays on screen (2 seconds to a minute);
+- whether videos play to the end, or only for the same time as a photo;
+- the transition: **Fade**, or **Fly over** (the next photo flies in over the one before);
+- whether to go full screen. An iPhone can't show a web page full screen, so there the slideshow fills the window.
+
+Audio is left out, and at the end the slideshow starts over. Move the mouse or tap for the buttons:
+previous, pause, next, sound and full screen. `Space` pauses, `←` `→` step, `F` switches full screen,
+`M` mutes and `Esc` stops; on a phone, swipe to step. The screen stays on while it runs. When it stops,
+the grid (or the viewer) shows the item it got to. Your choices are remembered in the browser.
+
 In the desktop app, **Slideshow** (top right) shows the open tab's photos and videos from the first one
 on screen, and the slideshow button in the viewer (or `S`) starts from the photo there. It has the same
-choices and keys. The desktop app has no selection, and videos play without sound: it decodes them with
+choices and keys. It doesn't show only a selection, and videos play without sound: it decodes them with
 ffmpeg. Without ffmpeg, a video shows as a still frame for the same time as a photo.
 
 ### Upload

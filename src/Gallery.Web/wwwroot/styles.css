@@ -20,6 +20,7 @@ code { background: var(--bg3); padding: 1px 4px; border-radius: 4px; }
 .hidden, [hidden] { display: none !important; }
 
 #topbar { position: fixed; top: 0; left: 0; right: 0; height: var(--topbar); display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--bg2); border-bottom: 1px solid #2a2f3a; z-index: 20; overflow-x: auto; }
+#uploadBtn, #slideshowBtn, #selectBtn { white-space: nowrap; flex: none; }
 #topbar h1 { font-size: 17px; margin: 0 8px 0 0; white-space: nowrap; }
 .seg { display: inline-flex; background: var(--bg3); border-radius: 6px; overflow: hidden; }
 .seg button { background: transparent; color: var(--muted); border-radius: 0; padding: 6px 10px; }
@@ -33,7 +34,7 @@ code { background: var(--bg3); padding: 1px 4px; border-radius: 4px; }
 #layoutTabs a:hover { color: var(--fg); }
 #layoutTabs a.on { color: var(--fg); border-bottom-color: var(--accent); }
 /* Overview and admin pages hide the item filters. */
-body.overview #kindSeg, body.overview #tagKeySel, body.overview #tagValSel, body.overview #sortSel, body.overview #topbar .chk, body.overview #selectBtn { display: none; }
+body.overview #kindSeg, body.overview #tagKeySel, body.overview #tagValSel, body.overview #sortSel, body.overview #topbar .chk, body.overview #selectBtn, body.overview #slideshowBtn { display: none; }
 body.no-search #search { display: none; }
 #sidebar { position: fixed; top: var(--head); left: 0; bottom: 0; width: var(--sidebar); background: var(--bg2); border-right: 1px solid #2a2f3a; overflow-y: auto; padding: 10px; transform: translateX(0); transition: transform .15s; z-index: 10; }
 body.side-closed #sidebar { transform: translateX(-100%); }
@@ -282,7 +283,7 @@ body.editing { overflow: hidden; }
 .ed-tabs { display: flex; gap: 4px; }
 .ed-tabs button.on, .ed-actions button.on { background: var(--accent); color: #fff; }
 .ed-curve-box { display: flex; justify-content: center; }
-#edCurve { background: #14161b; border-radius: 6px; touch-action: none; cursor: crosshair; }
+#edCurve, #edPostCurve { background: #14161b; border-radius: 6px; touch-action: none; cursor: crosshair; }
 @media (max-width: 900px) {
   #editor { flex-direction: column; }
   #edStage { flex: 1 1 55%; }
@@ -300,6 +301,9 @@ body.editing { overflow: hidden; }
 .ed-radio legend { padding: 0; margin-bottom: 4px; }
 .ed-dialog .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ed-recipes { display: flex; gap: 6px; }
+.ed-look { display: grid; gap: 6px; }
+.ed-check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.ed-check:has(input:disabled) { color: var(--muted); }
 .ed-recipes select { flex: 1; min-width: 0; }
 .ed-recipe-row { display: flex; gap: 6px; align-items: center; padding: 4px 0; border-bottom: 1px solid #2a2f3a; }
 .ed-recipe-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -372,11 +376,13 @@ body.selecting .cell .b-360 { top: 32px; }
 
 /* Upload dialog */
 #modalBox.upload { width: min(620px, 94vw); }
-/* On a phone the top bar scrolls sideways, so Upload moves up next to the title, as just "+". */
+/* On a phone the top bar scrolls sideways, so Upload and Slideshow move up next to the title, as just "+" and "▶". */
 @media (max-width: 720px) {
   #menuBtn, #title { order: -2; }
   #uploadBtn { order: -1; flex: none; padding: 4px 11px; font-size: 18px; line-height: 1.2; }
   #uploadBtn span { display: none; }
+  #slideshowBtn { order: -1; flex: none; padding: 4px 10px; line-height: 1.2; }
+  #slideshowBtn span { display: none; }
 }
 label.btn { display: inline-block; background: var(--accent); color: #fff; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
 label.btn.ghost { background: var(--bg3); color: var(--fg); }
@@ -391,3 +397,25 @@ label.btn.ghost { background: var(--bg3); color: var(--fg); }
 .up-list .bar { grid-column: 1 / -1; }
 .up-list .up-added .up-state { color: #8fd18f; }
 .up-list .up-failed .up-state { color: var(--danger); white-space: normal; text-align: right; }
+
+/* Slideshow (slideshow.js) */
+#modalBox.slideshow { width: min(440px, 94vw); }
+#modalBox.slideshow .ss-note { margin: -6px 0 4px 24px; }
+body.slideshow { overflow: hidden; }
+#slideshow { position: fixed; inset: 0; z-index: 60; background: #000; color: #eee; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: none; }
+#slideshow.controls, #slideshow.paused { cursor: default; }
+#slideshow .ss-stage { position: absolute; inset: 0; }
+#slideshow .ss-slide { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; will-change: transform, opacity; }
+#slideshow .ss-slide img, #slideshow .ss-slide video { max-width: 100%; max-height: 100%; object-fit: contain; image-orientation: from-image; box-shadow: 0 0 60px rgba(0,0,0,.6); }
+#slideshow .ss-bar { position: absolute; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 24px);
+  padding: 6px 10px; border-radius: 12px; background: rgba(20,22,28,.78); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); opacity: 0; pointer-events: none; transition: opacity .3s; }
+#slideshow.controls .ss-bar, #slideshow.paused .ss-bar { opacity: 1; pointer-events: auto; }
+#slideshow .ss-bar .icon { color: #eee; width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; flex: none; }
+#slideshow .ss-bar .icon:hover { background: rgba(255,255,255,.12); }
+#slideshow .ss-bar .icon[hidden] { display: none; }
+#slideshow .ss-count { font-size: 12px; color: #aaa; white-space: nowrap; font-variant-numeric: tabular-nums; padding: 0 4px; }
+#slideshow .ss-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 30vw; flex: 1; }
+#slideshow .ss-msg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #aaa; font-size: 14px; background: rgba(0,0,0,.5); padding: 6px 14px; border-radius: 6px; }
+#slideshow .ss-progress { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: rgba(255,255,255,.55); transform: scaleX(0); transform-origin: left; opacity: 0; transition: opacity .3s; }
+#slideshow.controls .ss-progress { opacity: 1; }
+@media (max-width: 600px) { #slideshow .ss-title { display: none; } }

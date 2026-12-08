@@ -9,6 +9,12 @@ const DEFAULTS = Object.freeze({
   noiseReduction: { luminance: 0, color: 25 },
   sharpening: { amount: 40, radius: 1, masking: 0 },
   crop: { angle: 0, left: 0, top: 0, right: 1, bottom: 1 },
+  postCurves: { rgb: [[0, 0], [1, 1]], red: [[0, 0], [1, 1]], green: [[0, 0], [1, 1]], blue: [[0, 0], [1, 1]] },
+  colorBalance: {
+    shadows: { red: 0, green: 0, blue: 0 }, midtones: { red: 0, green: 0, blue: 0 }, highlights: { red: 0, green: 0, blue: 0 },
+    preserveLuminosity: true,
+  },
+  grain: { amount: 0, size: 0.85, roughness: 50, color: 12, shadows: 80, midtones: 100, highlights: 60 },
 });
 const DEFAULT_JSON = JSON.stringify(DEFAULTS);
 const UNDO_STEPS = 4;
@@ -29,12 +35,21 @@ const SLIDERS = [
   { key: 'sharpening.amount', label: 'Sharpening', min: 0, max: 150, step: 1, fmt: v => Math.round(v) },
   { key: 'sharpening.radius', label: 'Sharpening radius', min: 0.5, max: 3, step: 0.1, fmt: v => (+v).toFixed(1) },
   { key: 'sharpening.masking', label: 'Sharpening masking', min: 0, max: 100, step: 1, fmt: v => Math.round(v) },
+  // Film grain, in its own panel after the film look.
+  { box: '#edGrain', key: 'grain.amount', label: 'Amount', min: 0, max: 100, step: 1, fmt: v => Math.round(v), title: '50 is medium grain, about ISO 400 film' },
+  { box: '#edGrain', key: 'grain.size', label: 'Size', min: 0.3, max: 3, step: 0.05, fmt: v => (+v).toFixed(2), title: 'Grain size, in pixels of a 24-megapixel picture' },
+  { box: '#edGrain', key: 'grain.roughness', label: 'Roughness', min: 0, max: 100, step: 1, fmt: v => Math.round(v), title: 'From even grain to patches of coarser grain' },
+  { box: '#edGrain', key: 'grain.color', label: 'Colour', min: 0, max: 100, step: 1, fmt: v => Math.round(v), title: 'How much grain each colour has of its own, as film\'s dye clouds' },
+  { box: '#edGrain', key: 'grain.shadows', label: 'Shadows', min: 0, max: 100, step: 1, fmt: v => Math.round(v), title: 'The grain\'s level in the shadows' },
+  { box: '#edGrain', key: 'grain.midtones', label: 'Midtones', min: 0, max: 100, step: 1, fmt: v => Math.round(v), title: 'The grain\'s level in the midtones' },
+  { box: '#edGrain', key: 'grain.highlights', label: 'Highlights', min: 0, max: 100, step: 1, fmt: v => Math.round(v), title: 'The grain\'s level in the highlights' },
 ];
+const SLIDER_INPUTS = '.ed-slider input[data-key]';
 const CHANNELS = [['rgb', 'RGB', '#e6e8ee'], ['red', 'Red', '#ff6b6b'], ['green', 'Green', '#5fd068'], ['blue', 'Blue', '#5b9dff']];
 
 const $ = s => document.querySelector(s);
 const clone = o => JSON.parse(JSON.stringify(o));
-const get = (o, path) => path.split('.').reduce((v, k) => v[k], o);
+const get = (o, path) => path.split('.').reduce((v, k) => v?.[k], o);
 const set = (o, path, value) => { const ks = path.split('.'); const last = ks.pop(); ks.reduce((v, k) => v[k], o)[last] = value; };
 
 let worker = null, nextId = 1;
@@ -62,7 +77,7 @@ export async function openEditor(assetId, host) {
   const root = $('#editor');
   ed = {
     assetId, host, settings: clone(DEFAULTS), defaults: clone(DEFAULTS), savedJson: DEFAULT_JSON, undo: [], redo: [], dragFrom: null, zoom: null,
-    hasDetail: false, fitted: null, loaded: false, busy: false, wanted: null, compare: false, channel: 'rgb', drag: null, frame: null, lastHist: null, cropping: null,
+    hasDetail: false, fitted: null, loaded: false, busy: false, wanted: null, compare: false, balanceRange: 'midtones', frame: null, lastHist: null, cropping: null,
     generation: ++generations,
   };
   const gen = ed.generation;
@@ -98,6 +113,8 @@ export async function openEditor(assetId, host) {
     message('');
     render();
     updateButtons();
+    syncLook();
+    syncBalance();
   } catch (e) {
     if (ed?.generation === gen) message(e.message.includes('wasm') || e.message.includes('editor') ? `The editor could not start: ${e.message}` : e.message, true);
   }
@@ -185,7 +202,7 @@ async function pump() {
     if (ed.cropping) layoutCrop(); // turned under the crop frame
     else if (!pan) c.style.transform = ''; // a new frame replaces whatever the last drag shifted
     c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(f.pixels), f.w, f.h), 0, 0);
-    if (f.histogram) { ed.lastHist = f.histogram; drawHistogram(f.histogram); }
+    if (f.histogram) { ed.lastHist = f.histogram; drawHistogram(f.histogram); drawCurves(); }
     $('#edBefore').hidden = !ed.compare;
     $('#edTiming').textContent = `${f.w}×${f.h}${f.detail ? ` at ${f.scale * 100}%` : ''} in ${Math.round(f.ms)} ms`;
   } catch (e) {
@@ -217,31 +234,26 @@ function drawHistogram(h) {
 
 // ---------- controls ----------
 function buildControls() {
-  const box = $('#edControls');
-  box.innerHTML = '';
+  for (const sel of new Set(SLIDERS.map(s => s.box ?? '#edControls'))) $(sel).innerHTML = '';
   for (const s of SLIDERS) {
+    const box = $(s.box ?? '#edControls');
     if (s.group) box.insertAdjacentHTML('beforeend', `<h4>${s.group}</h4>`);
-    box.insertAdjacentHTML('beforeend', `<label class="ed-slider"><span>${s.label}</span><output data-out="${s.key}"></output>
+    box.insertAdjacentHTML('beforeend', `<label class="ed-slider"${s.title ? ` title="${escapeHtml(s.title)}"` : ''}><span>${s.label}</span><output></output>
       <input type="range" min="${s.min}" max="${s.max}" step="${s.step}" data-key="${s.key}"></label>`);
   }
-  for (const input of box.querySelectorAll('input[type=range]')) {
+  for (const input of document.querySelectorAll(SLIDER_INPUTS)) {
     const s = SLIDERS.find(x => x.key === input.dataset.key);
     input.addEventListener('input', () => {
       if (!ed) return;
       ed.dragFrom ??= clone(ed.settings);
       set(ed.settings, s.key, +input.value);
-      box.querySelector(`[data-out="${s.key}"]`).textContent = s.fmt(+input.value);
+      input.parentElement.querySelector('output').textContent = s.fmt(+input.value);
       render(true);
     });
     input.addEventListener('change', () => { commitDrag(); render(); });
   }
-  const tabs = $('#edCurveTabs');
-  tabs.innerHTML = CHANNELS.map(([k, label]) => `<button class="ghost small${k === 'rgb' ? ' on' : ''}" data-ch="${k}">${label}</button>`).join('');
-  for (const b of tabs.querySelectorAll('button')) b.onclick = () => {
-    ed.channel = b.dataset.ch;
-    for (const x of tabs.querySelectorAll('button')) x.classList.toggle('on', x === b);
-    drawCurve();
-  };
+  for (const ce of curveEditors) ce.buildTabs();
+  buildBalanceTabs();
 }
 
 // ---------- recipes ----------
@@ -251,6 +263,7 @@ const SECTION_FIELDS = {
   color: ['saturation', 'vibrance'],
   curves: ['curves'],
   detail: ['noiseReduction', 'sharpening'],
+  look: ['look', 'postCurves', 'colorBalance', 'grain'],
 };
 let recipes = [];
 
@@ -279,6 +292,7 @@ function applyRecipe() {
 function openRecipeForm() {
   const f = $('#edRecipeForm');
   f.reset(); f.querySelector('[data-state]').textContent = '';
+  f.elements.look.checked = hasLookSection(); // a recipe without a look would remove the look of every photo it's applied to
   f.hidden = false;
   f.elements.name.focus();
 }
@@ -318,13 +332,15 @@ async function openRecipeList() {
 }
 
 function syncControls() {
-  for (const input of document.querySelectorAll('#edControls input[type=range]')) {
+  for (const input of document.querySelectorAll(SLIDER_INPUTS)) {
     const s = SLIDERS.find(x => x.key === input.dataset.key);
-    const v = get(ed.settings, s.key) ?? 0;
+    const v = get(ed.settings, s.key) ?? get(DEFAULTS, s.key);
     input.value = v;
-    document.querySelector(`#edControls [data-out="${s.key}"]`).textContent = s.fmt(v);
+    input.parentElement.querySelector('output').textContent = s.fmt(v);
   }
-  drawCurve();
+  drawCurves();
+  syncLook();
+  syncBalance();
   updateCropPanel();
   if (ed?.cropping) layoutCrop();
   updateButtons();
@@ -418,87 +434,159 @@ function spline(points) {
   };
 }
 
-const curveCanvas = () => $('#edCurve');
 const PAD = 10;
-function toCanvas(p) { const c = curveCanvas(), s = c.width - 2 * PAD; return [PAD + p[0] * s, PAD + (1 - p[1]) * s]; }
-function fromEvent(e) {
-  const c = curveCanvas(), r = c.getBoundingClientRect(), s = c.width - 2 * PAD;
-  const px = (e.clientX - r.left) * c.width / r.width, py = (e.clientY - r.top) * c.height / r.height;
-  return [Math.min(1, Math.max(0, (px - PAD) / s)), Math.min(1, Math.max(0, 1 - (py - PAD) / s))];
-}
 
-function drawCurve() {
-  const c = curveCanvas(), g = c.getContext('2d'), W = c.width, s = W - 2 * PAD;
-  g.clearRect(0, 0, W, W);
-  g.strokeStyle = '#2f3542'; g.lineWidth = 1;
-  for (let i = 0; i <= 4; i++) {
-    const v = PAD + i * s / 4;
-    g.beginPath(); g.moveTo(v, PAD); g.lineTo(v, PAD + s); g.moveTo(PAD, v); g.lineTo(PAD + s, v); g.stroke();
-  }
-  if (ed?.lastHist) {
-    const h = ed.lastHist; let max = 1; for (let i = 1; i < 255; i++) max = Math.max(max, h[768 + i]);
-    g.fillStyle = 'rgba(140,147,167,.18)';
-    for (let i = 0; i < 256; i++) { const bh = Math.sqrt(h[768 + i] / max) * s; g.fillRect(PAD + i / 256 * s, PAD + s - bh, s / 256 + 0.5, bh); }
-  }
-  g.strokeStyle = '#3a4150'; g.beginPath(); g.moveTo(PAD, PAD + s); g.lineTo(PAD + s, PAD); g.stroke();
-  if (!ed) return;
-  const [, , colour] = CHANNELS.find(c => c[0] === ed.channel);
-  const pts = ed.settings.curves[ed.channel];
-  const f = spline(pts);
-  g.strokeStyle = colour; g.lineWidth = 2 * devicePixelRatio; g.beginPath();
-  for (let i = 0; i <= 200; i++) { const [x, y] = toCanvas([i / 200, f(i / 200)]); i ? g.lineTo(x, y) : g.moveTo(x, y); }
-  g.stroke();
-  g.fillStyle = colour;
-  for (const p of pts) { const [x, y] = toCanvas(p); g.beginPath(); g.arc(x, y, 4.5 * devicePixelRatio, 0, Math.PI * 2); g.fill(); }
-}
+/**
+ * A curve editor on a canvas, for one curves field of the settings: `curves` (before the look) or `postCurves` (after
+ * it). Each has its own channel tabs.
+ */
+function curveEditor(canvasId, tabsId, field) {
+  const ce = { field, channel: 'rgb', drag: null };
+  const canvas = () => $(canvasId);
+  const points = () => ed.settings[field][ce.channel];
+  const toCanvas = p => { const c = canvas(), s = c.width - 2 * PAD; return [PAD + p[0] * s, PAD + (1 - p[1]) * s]; };
+  const fromEvent = e => {
+    const c = canvas(), r = c.getBoundingClientRect(), s = c.width - 2 * PAD;
+    const px = (e.clientX - r.left) * c.width / r.width, py = (e.clientY - r.top) * c.height / r.height;
+    return [Math.min(1, Math.max(0, (px - PAD) / s)), Math.min(1, Math.max(0, 1 - (py - PAD) / s))];
+  };
+  const nearest = e => {
+    const pts = points(), c = canvas(), r = c.getBoundingClientRect();
+    const px = (e.clientX - r.left) * c.width / r.width, py = (e.clientY - r.top) * c.height / r.height;
+    let best = -1, dist = 12 * devicePixelRatio;
+    pts.forEach((p, i) => { const [x, y] = toCanvas(p); const d = Math.hypot(x - px, y - py); if (d < dist) { dist = d; best = i; } });
+    return best;
+  };
 
-function nearestPoint(e) {
-  const pts = ed.settings.curves[ed.channel], c = curveCanvas(), r = c.getBoundingClientRect();
-  const px = (e.clientX - r.left) * c.width / r.width, py = (e.clientY - r.top) * c.height / r.height;
-  let best = -1, dist = 12 * devicePixelRatio;
-  pts.forEach((p, i) => { const [x, y] = toCanvas(p); const d = Math.hypot(x - px, y - py); if (d < dist) { dist = d; best = i; } });
-  return best;
-}
-
-function wireCurve() {
-  const c = curveCanvas();
-  const size = () => { const css = Math.min(256, c.parentElement.clientWidth); c.style.width = c.style.height = css + 'px'; c.width = c.height = Math.round(css * devicePixelRatio); drawCurve(); };
-  new ResizeObserver(size).observe(c.parentElement);
-  c.addEventListener('pointerdown', e => {
-    if (!ed?.loaded) return;
-    const pts = ed.settings.curves[ed.channel];
-    let i = nearestPoint(e);
-    const before = clone(ed.settings);
-    if (i < 0) {
-      const [x, y] = fromEvent(e);
-      if (x <= 0.01 || x >= 0.99) return;
-      pts.push([x, y]); pts.sort((a, b) => a[0] - b[0]);
-      i = pts.findIndex(p => p[0] === x);
-      render(); drawCurve();
+  ce.draw = () => {
+    const c = canvas(), g = c.getContext('2d'), W = c.width, s = W - 2 * PAD;
+    g.clearRect(0, 0, W, W);
+    g.strokeStyle = '#2f3542'; g.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const v = PAD + i * s / 4;
+      g.beginPath(); g.moveTo(v, PAD); g.lineTo(v, PAD + s); g.moveTo(PAD, v); g.lineTo(PAD + s, v); g.stroke();
     }
-    ed.drag = { index: i, before };
-    c.setPointerCapture(e.pointerId);
-  });
-  c.addEventListener('pointermove', e => {
-    if (!ed?.drag) return;
-    const pts = ed.settings.curves[ed.channel], i = ed.drag.index;
-    let [x, y] = fromEvent(e);
-    if (i === 0) x = 0; else if (i === pts.length - 1) x = 1;
-    else x = Math.min(pts[i + 1][0] - 0.01, Math.max(pts[i - 1][0] + 0.01, x));
-    pts[i] = [+x.toFixed(4), +y.toFixed(4)];
-    drawCurve(); render(true);
-  });
-  const end = () => { if (!ed?.drag) return; const { before } = ed.drag; ed.drag = null; commit(before); render(); };
-  c.addEventListener('pointerup', end);
-  c.addEventListener('pointercancel', end);
-  c.addEventListener('dblclick', e => {
+    if (ed?.lastHist) {
+      const h = ed.lastHist; let max = 1; for (let i = 1; i < 255; i++) max = Math.max(max, h[768 + i]);
+      g.fillStyle = 'rgba(140,147,167,.18)';
+      for (let i = 0; i < 256; i++) { const bh = Math.sqrt(h[768 + i] / max) * s; g.fillRect(PAD + i / 256 * s, PAD + s - bh, s / 256 + 0.5, bh); }
+    }
+    g.strokeStyle = '#3a4150'; g.beginPath(); g.moveTo(PAD, PAD + s); g.lineTo(PAD + s, PAD); g.stroke();
+    if (!ed) return;
+    const [, , colour] = CHANNELS.find(c => c[0] === ce.channel);
+    const pts = points();
+    const f = spline(pts);
+    g.strokeStyle = colour; g.lineWidth = 2 * devicePixelRatio; g.beginPath();
+    for (let i = 0; i <= 200; i++) { const [x, y] = toCanvas([i / 200, f(i / 200)]); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+    g.stroke();
+    g.fillStyle = colour;
+    for (const p of pts) { const [x, y] = toCanvas(p); g.beginPath(); g.arc(x, y, 4.5 * devicePixelRatio, 0, Math.PI * 2); g.fill(); }
+  };
+
+  ce.buildTabs = () => {
+    const tabs = $(tabsId);
+    ce.channel = 'rgb'; ce.drag = null;
+    tabs.innerHTML = CHANNELS.map(([k, label]) => `<button class="ghost small${k === 'rgb' ? ' on' : ''}" data-ch="${k}">${label}</button>`).join('');
+    for (const b of tabs.querySelectorAll('button')) b.onclick = () => {
+      ce.channel = b.dataset.ch;
+      for (const x of tabs.querySelectorAll('button')) x.classList.toggle('on', x === b);
+      ce.draw();
+    };
+  };
+
+  ce.wire = () => {
+    const c = canvas();
+    const size = () => { const css = Math.min(256, c.parentElement.clientWidth); c.style.width = c.style.height = css + 'px'; c.width = c.height = Math.round(css * devicePixelRatio); ce.draw(); };
+    new ResizeObserver(size).observe(c.parentElement);
+    c.addEventListener('pointerdown', e => {
+      if (!ed?.loaded) return;
+      const pts = points();
+      let i = nearest(e);
+      const before = clone(ed.settings);
+      if (i < 0) {
+        const [x, y] = fromEvent(e);
+        if (x <= 0.01 || x >= 0.99) return;
+        pts.push([x, y]); pts.sort((a, b) => a[0] - b[0]);
+        i = pts.findIndex(p => p[0] === x);
+        render(); ce.draw();
+      }
+      ce.drag = { index: i, before };
+      c.setPointerCapture(e.pointerId);
+    });
+    c.addEventListener('pointermove', e => {
+      if (!ed || !ce.drag) return;
+      const pts = points(), i = ce.drag.index;
+      let [x, y] = fromEvent(e);
+      if (i === 0) x = 0; else if (i === pts.length - 1) x = 1;
+      else x = Math.min(pts[i + 1][0] - 0.01, Math.max(pts[i - 1][0] + 0.01, x));
+      pts[i] = [+x.toFixed(4), +y.toFixed(4)];
+      ce.draw(); render(true);
+    });
+    const end = () => { if (!ed || !ce.drag) return; const { before } = ce.drag; ce.drag = null; commit(before); render(); };
+    c.addEventListener('pointerup', end);
+    c.addEventListener('pointercancel', end);
+    c.addEventListener('dblclick', e => {
+      if (!ed?.loaded) return;
+      const pts = points(), i = nearest(e);
+      if (i <= 0 || i >= pts.length - 1) return;
+      const before = clone(ed.settings);
+      pts.splice(i, 1);
+      commit(before); ce.draw(); render();
+    });
+  };
+  return ce;
+}
+
+const curveEditors = [curveEditor('#edCurve', '#edCurveTabs', 'curves'), curveEditor('#edPostCurve', '#edPostCurveTabs', 'postCurves')];
+const drawCurves = () => { for (const ce of curveEditors) ce.draw(); };
+
+// ---------- colour balance (after the film look) ----------
+const RANGES = [['shadows', 'Shadows'], ['midtones', 'Midtones'], ['highlights', 'Highlights']];
+
+function buildBalanceTabs() {
+  const tabs = $('#edBalanceTabs');
+  tabs.innerHTML = RANGES.map(([k, label]) => `<button class="ghost small" data-range="${k}">${label}</button>`).join('');
+  for (const b of tabs.querySelectorAll('button')) b.onclick = () => { if (ed) { ed.balanceRange = b.dataset.range; syncBalance(); } };
+}
+
+function syncBalance() {
+  const balance = ed?.settings.colorBalance ?? DEFAULTS.colorBalance, range = ed?.balanceRange ?? 'midtones', ready = !!ed?.loaded;
+  for (const b of document.querySelectorAll('#edBalanceTabs button')) b.classList.toggle('on', b.dataset.range === range);
+  for (const input of document.querySelectorAll('#edBalance input[data-bal]')) {
+    const v = balance[range][input.dataset.bal] ?? 0;
+    input.value = v;
+    input.disabled = !ready;
+    input.parentElement.querySelector('output').textContent = signed(v);
+  }
+  const keep = $('#edBalancePreserve');
+  keep.checked = balance.preserveLuminosity !== false;
+  keep.disabled = !ready;
+}
+
+function wireBalance() {
+  for (const input of document.querySelectorAll('#edBalance input[data-bal]')) {
+    input.addEventListener('input', () => {
+      if (!ed?.loaded) return;
+      ed.dragFrom ??= clone(ed.settings);
+      ed.settings.colorBalance[ed.balanceRange][input.dataset.bal] = +input.value;
+      input.parentElement.querySelector('output').textContent = signed(+input.value);
+      render(true);
+    });
+    input.addEventListener('change', () => { commitDrag(); render(); });
+  }
+  $('#edBalancePreserve').onchange = e => {
     if (!ed?.loaded) return;
-    const pts = ed.settings.curves[ed.channel], i = nearestPoint(e);
-    if (i <= 0 || i >= pts.length - 1) return;
     const before = clone(ed.settings);
-    pts.splice(i, 1);
-    commit(before); drawCurve(); render();
-  });
+    ed.settings.colorBalance.preserveLuminosity = e.target.checked;
+    commit(before); render();
+  };
+}
+
+/** True when the film look or something after it is set: a recipe made now should carry the look section. */
+function hasLookSection() {
+  const s = ed.settings, b = s.colorBalance;
+  return !!s.look || JSON.stringify(s.postCurves) !== JSON.stringify(DEFAULTS.postCurves)
+    || RANGES.some(([k]) => b[k].red || b[k].green || b[k].blue) || s.grain?.amount > 0;
 }
 
 // ---------- 100% and 200% views ----------
@@ -523,8 +611,9 @@ async function zoomTo(cx, cy, scale = ed?.zoom?.scale ?? 1) {
   updateButtons();
   if (!ed.hasDetail) message(`Loading the ${scale * 100}% view…`);
   try {
-    const c = ed.settings.crop, cut = isWhole(c) ? '' : `&angle=${c.angle}&left=${c.left}&top=${c.top}&right=${c.right}&bottom=${c.bottom}`;
-    const r = await call({ type: 'loadDetail', url: `/api/assets/${ed.assetId}/develop/crop?x=${zoom.x}&y=${zoom.y}&w=${w}&h=${h}${cut}`, scale });
+    // Tiles already fetched for this photo and crop are reused, so moving around or switching to 200% fetches little.
+    const c = ed.settings.crop, cut = isWhole(c) ? '' : `angle=${c.angle}&left=${c.left}&top=${c.top}&right=${c.right}&bottom=${c.bottom}`;
+    const r = await call({ type: 'loadDetail', url: `/api/assets/${ed.assetId}/develop/tiles?${cut}`, key: `${ed.assetId}|${cut}`, x: zoom.x, y: zoom.y, w, h, scale });
     if (ed?.generation !== gen || ed.zoom !== zoom || r.type !== 'detailLoaded') return;
     zoom.loaded = ed.hasDetail = true;
     message('');
@@ -915,6 +1004,84 @@ async function runExport(e) {
   } finally { button.disabled = false; }
 }
 
+// ---------- film look ----------
+const NO_LOOK = Object.freeze({ statistical: false, learned: false, level: 100 });
+
+function syncLook() {
+  const look = ed?.settings.look || NO_LOOK, has = !!(look.statisticalTable || look.learnedTable), ready = !!ed?.loaded && !ed.lookBusy;
+  $('#edLookPick').disabled = !ready;
+  $('#edLookRemove').disabled = !ready || !has;
+  $('#edLookStat').checked = !!look.statistical; $('#edLookStat').disabled = !ready || !look.statisticalTable;
+  $('#edLookLearned').checked = !!look.learned; $('#edLookLearned').disabled = !ready || !look.learnedTable;
+  const level = look.level ?? 100;
+  $('#edLookLevel').value = level; $('#edLookLevel').disabled = !ready || !has;
+  $('#edLookLevelOut').textContent = Math.round(level);
+  if (ed?.lookBusy) return;
+  $('#edLookState').textContent = !has ? 'None. Choose a film photo whose look you want.'
+    : `From ${look.sample || 'a sample'}` + (look.learnedTable ? '' : ed?.learnedAvailable === false ? '. The learned look needs its model, which isn\u2019t installed (see the docs).' : '');
+}
+
+/** Reads the look of a sample picture (on the server, about 5 s with the learned model) and puts it on as one undo step. */
+async function makeLook(file) {
+  if (!ed?.loaded || !file || ed.lookBusy) return;
+  const gen = ed.generation;
+  ed.lookBusy = true;
+  syncLook();
+  $('#edLookState').textContent = `Reading the look of ${file.name}…`;
+  try {
+    const body = new FormData();
+    body.append('sample', file);
+    body.append('settings', JSON.stringify(ed.settings));
+    const r = await fetch(`/api/assets/${ed.assetId}/develop/look`, { method: 'POST', body, credentials: 'same-origin' });
+    if (!r.ok) {
+      const text = await r.text();
+      let why = text || r.statusText;
+      try { const j = JSON.parse(text); why = j.detail || j.title || text; } catch { /* plain text */ }
+      throw new Error(why);
+    }
+    const res = await r.json();
+    if (ed?.generation !== gen) return;
+    ed.learnedAvailable = res.learnedAvailable;
+    const before = clone(ed.settings);
+    ed.settings.look = res.look;
+    ed.lookBusy = false;
+    commit(before);
+    syncLook(); render();
+  } catch (e) {
+    if (ed?.generation !== gen) return;
+    ed.lookBusy = false;
+    syncLook();
+    $('#edLookState').textContent = `No look: ${e.message}`;
+  }
+}
+
+/** Changes the look (null removes it) as one undo step. */
+function changeLook(change) {
+  if (!ed?.loaded || (change && !ed.settings.look)) return;
+  const before = clone(ed.settings);
+  if (change) ed.settings.look = { ...ed.settings.look, ...change }; else delete ed.settings.look;
+  commit(before);
+  syncLook(); render();
+}
+
+function wireLook() {
+  const file = $('#edLookFile');
+  $('#edLookPick').onclick = () => { file.value = ''; file.click(); };
+  file.onchange = () => makeLook(file.files[0]);
+  $('#edLookRemove').onclick = () => changeLook(null);
+  $('#edLookStat').onchange = e => changeLook({ statistical: e.target.checked });
+  $('#edLookLearned').onchange = e => changeLook({ learned: e.target.checked });
+  const level = $('#edLookLevel');
+  level.addEventListener('input', () => {
+    if (!ed?.loaded || !ed.settings.look) return;
+    ed.dragFrom ??= clone(ed.settings);
+    ed.settings.look = { ...ed.settings.look, level: +level.value };
+    $('#edLookLevelOut').textContent = level.value;
+    render(true);
+  });
+  level.addEventListener('change', () => { commitDrag(); render(); });
+}
+
 // ---------- wiring ----------
 let resizeT;
 export function initEditor() {
@@ -937,7 +1104,9 @@ export function initEditor() {
   const compare = on => { if (!ed || ed.compare === on) return; ed.compare = on; render(); };
   cmp.addEventListener('pointerdown', () => compare(true));
   for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) cmp.addEventListener(ev, () => compare(false));
-  wireCurve();
+  for (const ce of curveEditors) ce.wire();
+  wireBalance();
+  wireLook();
   wireZoom();
   wireCrop();
   addEventListener('keydown', e => {

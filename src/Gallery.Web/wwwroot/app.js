@@ -2,6 +2,7 @@
 import { openEditor, closeEditor, editorOpen, initEditor } from './editor.js';
 import { Panorama } from './panorama.js';
 import { openCollage } from './collage.js';
+import { slideshowDialog, slideshowOpen } from './slideshow.js';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -354,6 +355,7 @@ function evictPages() {
   const keep = new Set();
   for (let p = Math.floor(vg.first / PAGE) - 1; p <= Math.floor(vg.last / PAGE) + 1; p++) keep.add(p);
   if (state.lb.open && state.lb.index >= 0) { const q = Math.floor(state.lb.index / PAGE); keep.add(q - 1).add(q).add(q + 1); }
+  if (slideAt >= 0) { const q = Math.floor(slideAt / PAGE); keep.add(q).add(q + 1); }
   const centre = Math.floor(vg.first / PAGE);
   for (const p of [...vg.pages.keys()].sort((a, b) => Math.abs(b - centre) - Math.abs(a - centre))) {
     if (vg.pages.size <= KEEP_PAGES) break;
@@ -774,7 +776,7 @@ async function recipeDialog(itemIds) {
     <div class="row"><button>Apply</button><button type="button" class="ghost" data-close>Cancel</button></div>
     <small class="muted">Only the recipe's parts change; each photo keeps the rest of its edit. You can undo this right after.</small></form>`);
   const f = $('#recipeForm');
-  const parts = () => { const r = recipes.find(x => String(x.id) === f.recipe.value); $('#recipeParts').textContent = 'Changes: ' + r.sections.map(s => ({ whiteBalance: 'white balance', tone: 'tone', color: 'colour', curves: 'curves', detail: 'detail' }[s])).join(', '); };
+  const parts = () => { const r = recipes.find(x => String(x.id) === f.recipe.value); $('#recipeParts').textContent = 'Changes: ' + r.sections.map(s => ({ whiteBalance: 'white balance', tone: 'tone', color: 'colour', curves: 'curves', detail: 'detail', look: 'film look' }[s] ?? s)).join(', '); };
   f.recipe.onchange = parts; parts();
   f.addEventListener('submit', async e => {
     e.preventDefault();
@@ -1883,7 +1885,7 @@ $('#lbStage').addEventListener('click', e => {
 $('#lbEdit').onclick = () => { if (state.lb.editAsset) location.hash = `#/edit/${state.lb.editAsset}`; };
 $('#lbFaces').onclick = () => toggleFaces();
 document.addEventListener('keydown', e => {
-  if (editorOpen()) return; // the editor has its own keys
+  if (editorOpen() || slideshowOpen()) return; // the editor and the slideshow have their own keys
   if (!$('#modal').hidden) { if (e.key === 'Escape') closeModal(); return; }
   if (state.lb.open) {
     if (e.target.closest?.('#facePop')) { if (e.key === 'Escape') closeFacePop(); return; } // typing a name
@@ -1896,7 +1898,7 @@ document.addEventListener('keydown', e => {
     else if (zoomable && (e.key === '-' || e.key === '_')) zoomStep(-1);
     else if (zoomable && e.key === '0') setZoom('fit');
     else if (e.key === 'v') toggleSphere();
-    else if (e.key === 'Escape') closeLightbox(); else if (e.key === 'f') toggleFaces(); else if (e.key === 'ArrowLeft') lbStep(-1); else if (e.key === 'ArrowRight') lbStep(1); else if (e.key === 'i') $('#lbInfoBtn').click(); else if (e.key === '[') rotateView(-90); else if (e.key === ']') rotateView(90); else if (e.key === 'e') $('#lbEdit').click();
+    else if (e.key === 'Escape') closeLightbox(); else if (e.key === 'f') toggleFaces(); else if (e.key === 'ArrowLeft') lbStep(-1); else if (e.key === 'ArrowRight') lbStep(1); else if (e.key === 'i') $('#lbInfoBtn').click(); else if (e.key === '[') rotateView(-90); else if (e.key === ']') rotateView(90); else if (e.key === 'e') $('#lbEdit').click(); else if (e.key === 's') $('#lbSlideshow').click();
     return;
   }
   if (e.key === 'Escape' && state.selecting) setSelecting(false);
@@ -1904,6 +1906,53 @@ document.addEventListener('keydown', e => {
   const typing = e.target.closest?.('input, select, textarea, [contenteditable]');
   if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); $('#search').focus(); }
 });
+
+// ---------- slideshow ----------
+// The grid's items in its order, from the first on screen (or the photo in the viewer), or the selected items.
+let slideAt = -1; // the grid index the slideshow is on, so its pages are kept
+const slideHost = extra => ({ modal, closeModal, api, thumbUrl, previewSize, toast, ...extra });
+function gridSlideshow(startAt) {
+  if (!state.total) { toast('Nothing to show'); return; }
+  const from = startAt ?? Math.max(0, vg.first);
+  slideshowDialog({
+    count: state.total, start: from,
+    label: `${fmtNum(state.total)} item${state.total === 1 ? '' : 's'} in this view, from ${from > 0 ? 'the one on screen' : 'the first'}`,
+    at: i => ensureItem(i),
+  }, slideHost({
+    onStep: i => { slideAt = i; for (const p of new Set([Math.floor(i / PAGE), Math.floor((i + 5) / PAGE)])) if (p * PAGE < state.total) loadPage(p); },
+    onClose: i => {
+      slideAt = -1;
+      if (i < 0) return;
+      if (state.lb.open) openLightbox(i); else scrollToIndex(i); // back where the slideshow got to
+    },
+  }));
+}
+/** An item from /api/items/{id} as the grid has it, for the slideshow. */
+function gridItemOf(d) {
+  const a = d.assets.find(x => x.id === d.item.primaryAssetId && !x.missing) || d.assets.find(x => !x.missing);
+  return a && { id: d.item.id, kind: a.kind, primaryAssetId: a.id, hash: a.hash, rotation: d.item.rotation, squeeze: d.item.squeeze, title: d.item.title };
+}
+async function selectionSlideshow() {
+  let ids = [...state.selected];
+  try { const order = await api(`/api/items/ids?${filterQuery()}`); const inGrid = order.filter(id => state.selected.has(id)); if (inGrid.length === ids.length) ids = inGrid; } catch { }
+  if (!ids.length) return;
+  const cache = new Map();
+  slideshowDialog({
+    count: ids.length, start: 0, label: `The ${plural(ids.length, 'selected item')}`,
+    at: async i => {
+      const id = ids[i];
+      if (!cache.has(id)) {
+        const k = indexOfId(id);
+        cache.set(id, k >= 0 ? itemAt(k) : await api(`/api/items/${id}`).then(gridItemOf, () => null));
+        if (cache.size > 50) cache.delete(cache.keys().next().value);
+      }
+      return cache.get(id);
+    },
+  }, slideHost());
+}
+$('#slideshowBtn').onclick = () => state.selecting && state.selected.size ? selectionSlideshow() : gridSlideshow();
+$('#selSlideshowBtn').onclick = () => selectionSlideshow();
+$('#lbSlideshow').onclick = () => gridSlideshow(state.lb.index >= 0 ? state.lb.index : undefined);
 
 // ---------- upload (admins) ----------
 // Files go to /api/upload one per request, two at a time, and the server saves them in the upload folder (Admin ›

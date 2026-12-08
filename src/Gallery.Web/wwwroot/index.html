@@ -31,6 +31,7 @@
   <label class="chk" title="Only items with variations (e.g. JPEG + RAW)"><input type="checkbox" id="varChk"> Variations</label>
   <label class="slider" title="Thumbnail size">&#9633; <input type="range" id="sizeRange" min="90" max="420" step="10" value="180"> &#9634;</label>
   <button id="uploadBtn" class="ghost admin-only" title="Add photos, videos or audio from this device" aria-label="Upload"><b aria-hidden="true">+</b><span> Upload</span></button>
+  <button id="slideshowBtn" class="ghost" title="Show the photos and videos here one after another" aria-label="Slideshow"><b aria-hidden="true">&#9654;</b><span> Slideshow</span></button>
   <button id="selectBtn" class="ghost">Select</button>
   <span id="userBox"></span>
 </header>
@@ -59,6 +60,7 @@
   <span id="selCount">0 selected</span>
   <button id="selAllBtn" class="ghost">Select all (filtered)</button>
   <button id="selClearBtn" class="ghost">Clear</button>
+  <button id="selSlideshowBtn" class="ghost" title="Show the selected photos and videos one after another">Slideshow…</button>
   <button id="selCollageBtn" title="Put up to 9 whole photos in one picture">Collage…</button>
   <span class="admin-only">
     <button id="selTagBtn">Tag…</button>
@@ -83,6 +85,7 @@
     <button class="icon" id="lbRotL" title="Rotate counter-clockwise ([)" aria-label="Rotate counter-clockwise"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button>
     <button class="icon" id="lbRotR" title="Rotate clockwise (])" aria-label="Rotate clockwise"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></button>
     <button class="icon" id="lbFaces" title="Faces (f)" aria-label="Faces" hidden><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="10" r="3"/><path d="M7 17c1-2.3 2.8-3.5 5-3.5s4 1.2 5 3.5"/></svg></button>
+    <button class="icon" id="lbSlideshow" title="Slideshow from here (s)" aria-label="Slideshow"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg></button>
     <button class="icon" id="lbEdit" title="Edit (e)" aria-label="Edit" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg></button>
     <select id="lbZoom" class="lb-zoom" title="Zoom (z: fit or 100%, + and − to step, 0 to fit)" aria-label="Zoom" hidden>
       <option value="fit">Fit</option><option value="0.5">50%</option><option value="0.75">75%</option>
@@ -109,6 +112,7 @@
         <label><input type="checkbox" name="color" checked> Colour (saturation, vibrance)</label>
         <label><input type="checkbox" name="curves" checked> Curves</label>
         <label><input type="checkbox" name="detail" checked> Detail (noise reduction, sharpening)</label>
+        <label><input type="checkbox" name="look"> Film look, with the colour balance, curves and grain after it</label>
       </fieldset>
       <div class="row"><button type="submit">Save</button><button type="button" class="ghost" data-cancel>Cancel</button><span class="muted small" data-state></span></div>
     </form>
@@ -187,6 +191,37 @@
     <div id="edCurveTabs" class="ed-tabs"></div>
     <div class="ed-curve-box"><canvas id="edCurve" width="256" height="256"></canvas></div>
     <div class="muted small">Click to add a point, drag to move it, double-click to remove it.</div>
+    <h4>Film look</h4>
+    <div class="ed-look">
+      <div class="ed-actions">
+        <button class="ghost small" id="edLookPick" title="Take the look of a film photo: its blacks and whites, colour and tints">Choose a sample…</button>
+        <button class="ghost small" id="edLookRemove" title="No film look">Remove</button>
+      </div>
+      <input type="file" id="edLookFile" accept="image/*,.heic,.heif" hidden>
+      <div class="muted small" id="edLookState"></div>
+      <label class="ed-check" title="The sample's black and white levels, colourfulness and tints, whatever its subject"><input type="checkbox" id="edLookStat"> Statistical match</label>
+      <label class="ed-check" title="SA-LUT, a learned model, reads the sample's whole colour rendering; made for this photo as edited when the sample was chosen"><input type="checkbox" id="edLookLearned"> Learned look (SA-LUT)</label>
+      <label class="ed-slider"><span>Level</span><output id="edLookLevelOut"></output>
+        <input type="range" id="edLookLevel" min="0" max="100" step="1" title="How far the look moves the picture"></label>
+    </div>
+    <h4>Colour balance</h4>
+    <div class="ed-look" id="edBalance">
+      <div id="edBalanceTabs" class="ed-tabs"></div>
+      <label class="ed-slider"><span>Cyan – Red</span><output></output>
+        <input type="range" min="-100" max="100" step="1" data-bal="red"></label>
+      <label class="ed-slider"><span>Magenta – Green</span><output></output>
+        <input type="range" min="-100" max="100" step="1" data-bal="green"></label>
+      <label class="ed-slider"><span>Yellow – Blue</span><output></output>
+        <input type="range" min="-100" max="100" step="1" data-bal="blue"></label>
+      <label class="ed-check" title="Only the colour moves; each pixel keeps its brightness"><input type="checkbox" id="edBalancePreserve"> Preserve luminosity</label>
+    </div>
+    <h4>Curves after the look</h4>
+    <div id="edPostCurveTabs" class="ed-tabs"></div>
+    <div class="ed-curve-box"><canvas id="edPostCurve" width="256" height="256"></canvas></div>
+    <div class="muted small">The last change to the colours: set the levels and contrast the look leaves.</div>
+    <h4>Film grain</h4>
+    <div class="ed-look" id="edGrain"></div>
+    <div class="muted small">Grain on the finished picture: strongest in the midtones, none in pure black or white. An amount of 50 is medium grain, about ISO 400 film.</div>
     <h4>Recipes</h4>
     <div class="ed-recipes">
       <select id="edRecipe"><option value="">Choose a recipe…</option></select>

@@ -13,7 +13,7 @@ public sealed record Recipe(long Id, string Name, DevelopSettings Settings, Deve
 public sealed record RecipeResult(int Applied, int Skipped, List<long> AssetIds, List<string> ExportJobs);
 
 /// <summary>
-/// Recipes: named settings, saved with the sections (white balance, tone, colour, curves, detail) they cover. Applying
+/// Recipes: named settings, saved with the sections (white balance, tone, colour, curves, detail, film look) they cover. Applying
 /// one replaces just those sections of each photo's edit and keeps the previous edit so the change can be undone.
 /// </summary>
 public sealed class RecipeService
@@ -40,11 +40,11 @@ public sealed class RecipeService
 
     private static Recipe ToRecipe(Row r) => new(r.Id, r.Name, DevelopSettings.Parse(r.Params), ParseSections(r.Sections), r.UpdatedAt);
 
-    /// <summary>Section names as used in the API and storage: whiteBalance, tone, color, curves, detail.</summary>
+    /// <summary>Section names as used in the API and storage: whiteBalance, tone, color, curves, detail, look.</summary>
     public static readonly IReadOnlyDictionary<string, DevelopSections> SectionNames = new Dictionary<string, DevelopSections>(StringComparer.OrdinalIgnoreCase)
     {
         ["whiteBalance"] = DevelopSections.WhiteBalance, ["tone"] = DevelopSections.Tone, ["color"] = DevelopSections.Color,
-        ["curves"] = DevelopSections.Curves, ["detail"] = DevelopSections.Detail,
+        ["curves"] = DevelopSections.Curves, ["detail"] = DevelopSections.Detail, ["look"] = DevelopSections.Look,
     };
 
     public static DevelopSections ParseSections(IEnumerable<string>? names) =>

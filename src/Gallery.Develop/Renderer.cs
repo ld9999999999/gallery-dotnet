@@ -11,7 +11,10 @@ namespace Gallery.Develop;
 /// <item>One table per channel for everything that works on a single value: contrast, the base tone curve (RAWs), sRGB
 /// encoding, brightness, the RGB curve and the channel's curve. The index is the float's bits (exponent and top mantissa
 /// bits), so a lookup is just a shift and a subtract.</item>
+/// <item>With a film look, one 17³ colour table on the result (<see cref="FilmLook"/>), then colour balance and curves
+/// on what it gives (<see cref="Finish"/>).</item>
 /// </list>
+/// Film grain (<see cref="Grain"/>) comes last, on the finished picture, after sharpening.
 /// When highlights, shadows or noise reduction are on, the picture is done in overlapping tiles:
 /// matrix -> colour and luminance noise reduction (guided filters that follow the log brightness) -> highlights and
 /// shadows (see <see cref="LocalTone"/>) -> the steps above -> output sharpening. Filter sizes are in pixels of a
@@ -30,6 +33,14 @@ public sealed partial class Renderer
     private readonly float[] _matrix = new float[9];
     private float _saturation = 1, _vibrance;
     private bool _colour;
+    /// <summary>The film look's combined table (<see cref="FilmLook.Combine"/>), or null when there is none.</summary>
+    private float[]? _look;
+    private LookSettings? _lookFor;
+    /// <summary>Colour balance after the look (<see cref="Finish.Balance"/>), or null for none.</summary>
+    private float[]? _balance;
+    private bool _preserve;
+    /// <summary>Curves after the look (<see cref="Finish.Curves"/>), or null for none.</summary>
+    private byte[]? _post;
     private DevelopSettings? _prepared;
     private DevelopSettings? _clamped;
     private bool _preparedRaw;
@@ -56,6 +67,10 @@ public sealed partial class Renderer
         _saturation = (float)(1 + s.Saturation / 100);
         _vibrance = (float)(s.Vibrance / 100);
         _colour = s.Saturation != 0 || s.Vibrance != 0;
+        if (!Equals(s.Look, _lookFor)) { _look = FilmLook.Combine(s.Look); _lookFor = s.Look; } // tables compare as text: fast
+        _balance = Finish.Balance(s.ColorBalance);
+        _preserve = s.ColorBalance.PreserveLuminosity;
+        _post = Finish.Curves(s.PostCurves);
         var m = ColorMath.Multiply(ColorMath.ToDouble(ColorMath.Rec2020ToSrgb), ColorMath.ToDouble(_matrix));
         for (var i = 0; i < 9; i++) _matrix[i] = (float)m[i];
         var rgb = ToneCurve.Spline(s.Curves.Rgb);
@@ -92,6 +107,7 @@ public sealed partial class Renderer
     private sealed class Worker
     {
         public readonly Scratch Scratch = new();
+        public readonly Grain.Scratch Grain = new();
         public readonly Histogram Histogram = new();
         public int Sampled, Highlights, Shadows;
         private LocalTone.Sampler? _tone;
@@ -136,9 +152,14 @@ public sealed partial class Renderer
         var columns = (image.Width + tile - 1) / tile;
         var jobs = fast ? (image.Height + BandRows - 1) / BandRows : columns * ((image.Height + tile - 1) / tile);
         var threads = Math.Clamp(Parallelism, 1, Math.Max(1, jobs));
+        var grain = Grain.For(s.Grain, image);
+        var grainColumns = (image.Width + GrainTile - 1) / GrainTile;
+        var grainJobs = grain is null ? 0 : grainColumns * ((image.Height + GrainTile - 1) / GrainTile);
+        threads = Math.Max(threads, Math.Clamp(Parallelism, 1, Math.Max(1, grainJobs)));
         while (_workers.Count < threads) _workers.Add(new Worker());
         for (var t = 0; t < threads; t++) _workers[t].Reset();
-        var count = histogram is not null;
+        // With grain, the histogram is counted after it, on the finished picture.
+        var count = histogram is not null && grain is null;
         fixed (byte* output = rgba)
         {
             var address = (nint)output;
@@ -156,20 +177,40 @@ public sealed partial class Renderer
                 int tx = job % columns * tile, ty = job / columns * tile;
                 RenderTile(image, tx, ty, Math.Min(tile, image.Width - tx), Math.Min(tile, image.Height - ty), plan, tone, span, wk, count);
             }
-            if (threads == 1)
-                for (var j = 0; j < jobs; j++) Run(j, _workers[0]);
-            else
+            void Grained(int job, Worker wk)
             {
-                var next = -1;
-                Parallel.For(0, threads, new ParallelOptions { MaxDegreeOfParallelism = threads }, t =>
-                {
-                    var wk = _workers[t];
-                    for (int j; (j = Interlocked.Increment(ref next)) < jobs;) Run(j, wk);
-                });
+                var span = new Span<byte>((void*)address, length);
+                int tx = job % grainColumns * GrainTile, ty = job / grainColumns * GrainTile;
+                int tw = Math.Min(GrainTile, image.Width - tx), th = Math.Min(GrainTile, image.Height - ty);
+                grain!.Apply(span, image.Width, tx, ty, tw, th, wk.Grain);
+                if (histogram is not null) Count(span, image.Width, tx, ty, tw, th, wk);
             }
+            Share(jobs, threads, Run);
+            // Grain last, once every tile is done (it only reads and writes its own pixels).
+            if (grain is not null) Share(grainJobs, threads, Grained);
         }
         if (histogram is not null) Merge(histogram, threads);
     }
+
+    /// <summary>Runs jobs 0..jobs-1 on up to <paramref name="threads"/> threads, each with its own worker.</summary>
+    private void Share(int jobs, int threads, Action<int, Worker> run)
+    {
+        threads = Math.Min(threads, Math.Max(1, jobs));
+        if (threads == 1)
+        {
+            for (var j = 0; j < jobs; j++) run(j, _workers[0]);
+            return;
+        }
+        var next = -1;
+        Parallel.For(0, threads, new ParallelOptions { MaxDegreeOfParallelism = threads }, t =>
+        {
+            var wk = _workers[t];
+            for (int j; (j = Interlocked.Increment(ref next)) < jobs;) run(j, wk);
+        });
+    }
+
+    /// <summary>Tile size (pixels per side) for the grain.</summary>
+    private const int GrainTile = 256;
 
     /// <summary>Adds the counts from all threads into the histogram.</summary>
     private void Merge(Histogram h, int threads)
@@ -192,28 +233,43 @@ public sealed partial class Renderer
         }
     }
 
+    /// <summary>
+    /// The picture's scale: rendered pixels per full-size pixel (1 for a crop, less for a smaller copy), and rendered
+    /// pixels per pixel of a 24-megapixel picture, measured on the whole picture, cropped or not. Filter sizes use the
+    /// second, so a preview, a 100% crop and an export look the same.
+    /// </summary>
+    internal static (double F, double Unit) Scale(LinearImage image)
+    {
+        var h = image.Header;
+        int fullW = h.FullWidth > 0 ? h.FullWidth : image.Width, fullH = h.FullHeight > 0 ? h.FullHeight : image.Height;
+        var f = h.CropX is not null ? 1.0 : (double)image.Width / fullW;
+        return (f, Math.Sqrt((double)(h.UncroppedWidth ?? fullW) * (h.UncroppedHeight ?? fullH) / 24e6) * f);
+    }
+
     /// <summary>Radii and switches for the spatial adjustments, in pixels of the picture being rendered.</summary>
     private readonly struct Plan
     {
         public readonly bool Spatial, Sharpen;
         public readonly int ChromaRadius, LumaRadius, Margin;
-        public readonly float ChromaAmount, LumaAmount, ChromaEps, LumaEps, Sigma, SharpenAmount, Threshold;
+        public readonly float ChromaAmount, LumaAmount, LumaBlend, ChromaEps, LumaEps, Sigma, SharpenAmount, Threshold;
         public readonly float U0, V0, Du, Dv;
 
         public Plan(LinearImage image, DevelopSettings s)
         {
             var h = image.Header;
             int fullW = h.FullWidth > 0 ? h.FullWidth : image.Width, fullH = h.FullHeight > 0 ? h.FullHeight : image.Height;
-            // Rendered pixels per full-size pixel: 1 for a crop, less for a smaller copy.
-            var f = h.CropX is not null ? 1.0 : (double)image.Width / fullW;
-            // Size of one pixel of a 24-megapixel picture at this scale, measured on the whole picture, cropped or not.
-            var unit = Math.Sqrt((double)(h.UncroppedWidth ?? fullW) * (h.UncroppedHeight ?? fullH) / 24e6) * f;
+            var (_, unit) = Scale(image);
             ChromaAmount = (float)(s.NoiseReduction.Color / 100);
             LumaAmount = (float)(s.NoiseReduction.Luminance / 100);
             ChromaRadius = ChromaAmount > 0 ? Math.Max(1, (int)Math.Round((2 + 8 * ChromaAmount) * unit)) : 0;
-            LumaRadius = LumaAmount > 0 ? Math.Max(1, (int)Math.Round((1 + 2 * LumaAmount) * unit)) : 0;
+            LumaRadius = LumaAmount > 0 ? Math.Max(1, (int)Math.Round((1 + 3 * LumaAmount) * unit)) : 0;
             ChromaEps = 0.15f * 0.15f;
-            LumaEps = MathF.Pow(0.02f + 0.25f * LumaAmount, 2);
+            // Luminance: both how large a step counts as noise (eps, in stops) and how much of the smoothed picture is used
+            // grow with the square root of the amount, so the low end of the slider already does something. (With both
+            // growing in step with it, the effect grew with its square: 25 removed 3% of the noise in an ISO 3200 shadow.)
+            var root = MathF.Sqrt(LumaAmount);
+            LumaEps = MathF.Pow(0.02f + 0.6f * root, 2);
+            LumaBlend = root;
             Sharpen = s.Sharpening.Amount > 0;
             Sigma = (float)Math.Max(0.4, s.Sharpening.Radius * unit);
             SharpenAmount = (float)(s.Sharpening.Amount / 100);
@@ -301,14 +357,17 @@ public sealed partial class Renderer
                 g[i] = (l - ColorMath.SrgbR * nr - ColorMath.SrgbB * nb) / ColorMath.SrgbG;
             }
         }
-        // 3. Luminance noise: smooth the log brightness but keep the edges.
+        // 3. Luminance noise: smooth the log brightness but keep the edges. The filter's slope (near 1 at edges, near 0
+        //    where the differences are only noise) is kept, so sharpening can leave the noise alone too.
+        float[]? edges = null;
         if (p.LumaRadius > 0)
         {
-            var q = f[11];
-            Filters.Guided(log, [log], [q], w, h, p.LumaRadius, p.LumaEps, scratch);
+            float[] slope = f[14], offset = f[15];
+            Filters.Guided(log, [log], [slope, offset], w, h, p.LumaRadius, p.LumaEps, scratch, coefficients: true);
+            edges = slope;
             for (var i = 0; i < n; i++)
             {
-                var d = p.LumaAmount * (q[i] - log[i]);
+                var d = p.LumaBlend * (slope[i] * log[i] + offset[i] - log[i]);
                 var k = Filters.Exp2Small(d);
                 r[i] *= k; g[i] *= k; b[i] *= k;
                 log[i] += d;
@@ -329,7 +388,7 @@ public sealed partial class Renderer
         }
         // 5. Colour, gamut and tone tables into the tile's own RGBA -> sharpen -> copy the inner part to the output.
         Shade(r, g, b, w, h, 0, 0, w, h, Identity, false, tileRgba, w, 0, 0, null);
-        if (p.Sharpen) SharpenTile(tileRgba, w, h, p, scratch);
+        if (p.Sharpen) SharpenTile(tileRgba, w, h, p, scratch, edges);
         CopyInner(tileRgba, w, x0 - ex0, y0 - ey0, image.Width, x0, y0, tw, th, rgba, tally);
     }
 
@@ -355,8 +414,10 @@ public sealed partial class Renderer
     /// <summary>
     /// Output sharpening on the brightness of the rendered tile (unsharp mask). Flat areas are left alone: only
     /// differences larger than the threshold (in 8-bit levels) are boosted, fading in over one more threshold's width.
+    /// With luminance noise reduction on, <paramref name="edges"/> is its filter's slope: where that found only noise,
+    /// sharpening is held back as much as the noise was smoothed, so it doesn't bring the noise back.
     /// </summary>
-    private static void SharpenTile(byte[] rgba, int w, int h, Plan p, Scratch scratch)
+    private static void SharpenTile(byte[] rgba, int w, int h, Plan p, Scratch scratch, float[]? edges = null)
     {
         var n = w * h;
         float[] l = scratch.F[11], blur = scratch.F[12], tmp = scratch.F[13];
@@ -367,6 +428,7 @@ public sealed partial class Renderer
         {
             var detail = l[i] - blur[i];
             var weight = t <= 0 ? 1f : Math.Clamp((MathF.Abs(detail) - t) / t, 0f, 1f);
+            if (edges is not null) weight *= 1 - p.LumaBlend * (1 - Math.Clamp(edges[i], 0f, 1f));
             var add = p.SharpenAmount * weight * detail;
             if (add == 0) continue;
             var o = i * 4;
@@ -411,9 +473,12 @@ public sealed partial class Renderer
         float m0 = matrix[0], m1 = matrix[1], m2 = matrix[2], m3 = matrix[3], m4 = matrix[4], m5 = matrix[5], m6 = matrix[6], m7 = matrix[7], m8 = matrix[8];
         float sat = _saturation, vib = _vibrance;
         var colour = _colour;
+        var preserve = _preserve;
         var stride = (long)srcStride * srcRows > 65536 ? 4 : 1; // histogram sampling
         fixed (float* pr = srcR, pg = srcG, pb = srcB)
         fixed (byte* tr = _red, tg = _green, tb = _blue, outBytes = rgba)
+        fixed (float* look = _look, balance = _balance)
+        fixed (byte* post = _post)
         fixed (int* hr = histogram?.Red, hg = histogram?.Green, hb = histogram?.Blue, hl = histogram?.Luma)
         {
             var output = (uint*)outBytes;
@@ -455,6 +520,9 @@ public sealed partial class Renderer
                     var br = tr[Index(r)];
                     var bg = tg[Index(g)];
                     var bb = tb[Index(b)];
+                    if (look != null) FilmLook.Apply(look, ref br, ref bg, ref bb);
+                    if (balance != null) Finish.ApplyBalance(balance, preserve, ref br, ref bg, ref bb);
+                    if (post != null) { br = post[br]; bg = post[256 + bg]; bb = post[512 + bb]; }
                     output[oi] = br | (uint)bg << 8 | (uint)bb << 16 | 0xFF000000u;
                     if (hr != null && oi % stride == 0)
                     {

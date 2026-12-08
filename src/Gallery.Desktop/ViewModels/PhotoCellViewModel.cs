@@ -26,6 +26,7 @@ public sealed partial class PhotoCellViewModel : ObservableObject
     private ItemDto? _item;
 
     [ObservableProperty] private Bitmap? _thumb;
+    [ObservableProperty] private bool _isSelected;
 
     public bool IsRaw => Item?.IsRaw == true;
     /// <summary>Shown as a 360° photo in the viewer.</summary>
@@ -42,6 +43,7 @@ public sealed partial class PhotoCellViewModel : ObservableObject
 
     partial void OnItemChanged(ItemDto? value)
     {
+        IsSelected = value is not null && Grid.IsSelected(value.Id);
         ReleaseThumb();
         LoadThumb();
     }

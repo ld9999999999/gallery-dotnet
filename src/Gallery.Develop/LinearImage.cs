@@ -5,7 +5,7 @@ namespace Gallery.Develop;
 /// <summary>An editing copy in memory: linear Rec.2020, one float array per channel (the layout the renderer's loops need).</summary>
 public sealed class LinearImage
 {
-    private static readonly Lazy<float[]> HalfTable = new(() =>
+    internal static readonly Lazy<float[]> HalfTable = new(() =>
     {
         var t = new float[65536];
         for (var i = 0; i < t.Length; i++) t[i] = (float)BitConverter.UInt16BitsToHalf((ushort)i);

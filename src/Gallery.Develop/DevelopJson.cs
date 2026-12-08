@@ -7,4 +7,6 @@ namespace Gallery.Develop;
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(DevelopHeader))]
 [JsonSerializable(typeof(DevelopSettings))]
+[JsonSerializable(typeof(LookSettings))]
+[JsonSerializable(typeof(ColorBalanceSettings))]
 public sealed partial class DevelopJson : JsonSerializerContext;

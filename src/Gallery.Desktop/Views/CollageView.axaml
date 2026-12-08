@@ -1,0 +1,139 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Gallery.Desktop.ViewModels"
+             xmlns:v="using:Gallery.Desktop.Views"
+             x:Class="Gallery.Desktop.Views.CollageView"
+             x:DataType="vm:CollageViewModel"
+             Background="#0b0c0f">
+  <Grid ColumnDefinitions="*,Auto">
+    <DockPanel>
+      <Border DockPanel.Dock="Top" Background="{StaticResource GalleryPanel}" BorderBrush="{StaticResource GalleryBorder}"
+              BorderThickness="0,0,0,1" Padding="16,6,8,6">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Classes="tool" Command="{Binding CloseCommand}" ToolTip.Tip="Close (Esc)"><v:Icon Data="{StaticResource IconClose}" /></Button>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="Collage" FontWeight="SemiBold" Foreground="White" />
+            <TextBlock Classes="muted" FontSize="12" Text="The photos whole, none cropped, in the order you picked them. The preview uses thumbnails; the saved picture is drawn from the originals." TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </DockPanel>
+      </Border>
+
+      <!-- The preview: the collage in its own pixels, scaled to fit -->
+      <Panel x:Name="Stage" Margin="24">
+        <Viewbox Stretch="Uniform" IsVisible="{Binding HasPreview}">
+          <Canvas x:Name="Picture" Width="{Binding LayoutWidth}" Height="{Binding LayoutHeight}" Background="{Binding CanvasBrush}">
+            <ItemsControl ItemsSource="{Binding Tiles}" Width="{Binding LayoutWidth}" Height="{Binding LayoutHeight}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><Canvas /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.Styles>
+                <Style Selector="ContentPresenter" x:DataType="vm:CollageTile">
+                  <Setter Property="Canvas.Left" Value="{Binding X}" />
+                  <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                </Style>
+              </ItemsControl.Styles>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:CollageTile">
+                  <Border Width="{Binding Width}" Height="{Binding Height}" Padding="{Binding Padding}" Background="{Binding Frame}">
+                    <Panel Background="{StaticResource GalleryCell}">
+                      <Image Source="{Binding Image}" Stretch="Fill" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                    </Panel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Canvas>
+        </Viewbox>
+        <Border IsVisible="{Binding !HasPreview}" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440"
+                Background="#cc15171c" CornerRadius="8" Padding="16,12">
+          <TextBlock x:Name="CollageMessage" Text="{Binding Message}" TextWrapping="Wrap" TextAlignment="Center" Foreground="White" />
+        </Border>
+      </Panel>
+    </DockPanel>
+
+    <!-- The options -->
+    <Border Grid.Column="1" Width="300" Background="{StaticResource GalleryPanel}" BorderBrush="{StaticResource GalleryBorder}" BorderThickness="1,0,0,0">
+      <ScrollViewer>
+        <StackPanel Margin="16" Spacing="10">
+          <DockPanel>
+            <TextBlock Text="px" Classes="muted" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="6,0,0,0" />
+            <TextBlock Text="Width" Width="86" VerticalAlignment="Center" />
+            <NumericUpDown x:Name="WidthBox" Value="{Binding WidthValue}" Minimum="100" Maximum="10000" Increment="100" FormatString="0" />
+          </DockPanel>
+          <TextBlock x:Name="CollageSize" Text="{Binding SizeText}" Classes="muted" FontSize="12" TextWrapping="Wrap"
+                     Classes.error="{Binding IsTooBig}" />
+
+          <TextBlock Classes="section" Text="Spacing" />
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <RadioButton GroupName="spacing" Content="Seamless" IsChecked="{Binding Seamless}" />
+            <RadioButton x:Name="SpacedOption" GroupName="spacing" Content="Spaced" IsChecked="{Binding Spaced}" />
+          </StackPanel>
+          <StackPanel Spacing="8" IsVisible="{Binding Spaced}">
+            <DockPanel>
+              <TextBlock Text="px" Classes="muted" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="6,0,0,0" />
+              <TextBlock Text="Gap" Width="86" VerticalAlignment="Center" />
+              <NumericUpDown x:Name="GapBox" Value="{Binding GapValue}" Minimum="1" Maximum="2000" Increment="5" FormatString="0" />
+            </DockPanel>
+            <DockPanel>
+              <TextBlock Text="Background" Width="86" VerticalAlignment="Center" />
+              <TextBox Text="{Binding Background}" Width="90" MaxLength="7" />
+            </DockPanel>
+            <ItemsControl ItemsSource="{x:Static vm:CollageViewModel.Swatches}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <Button Classes="swatch" Background="{Binding}" ToolTip.Tip="{Binding}"
+                          Command="{Binding $parent[v:CollageView].((vm:CollageViewModel)DataContext).SetBackgroundCommand}" CommandParameter="{Binding}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <TextBlock Classes="section" Text="Each photo" />
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <RadioButton GroupName="framing" Content="Borderless" IsChecked="{Binding Borderless}" />
+            <RadioButton x:Name="BorderedOption" GroupName="framing" Content="Bordered" IsChecked="{Binding Bordered}" />
+          </StackPanel>
+          <StackPanel Spacing="8" IsVisible="{Binding Bordered}">
+            <DockPanel>
+              <TextBlock Text="px" Classes="muted" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="6,0,0,0" />
+              <TextBlock Text="Border" Width="86" VerticalAlignment="Center" />
+              <NumericUpDown Value="{Binding BorderValue}" Minimum="1" Maximum="2000" Increment="2" FormatString="0" />
+            </DockPanel>
+            <DockPanel>
+              <TextBlock Text="Colour" Width="86" VerticalAlignment="Center" />
+              <TextBox Text="{Binding BorderColour}" Width="90" MaxLength="7" />
+            </DockPanel>
+            <ItemsControl ItemsSource="{x:Static vm:CollageViewModel.Swatches}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <Button Classes="swatch" Background="{Binding}" ToolTip.Tip="{Binding}"
+                          Command="{Binding $parent[v:CollageView].((vm:CollageViewModel)DataContext).SetBorderColourCommand}" CommandParameter="{Binding}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,8,0,0">
+            <Button x:Name="RearrangeButton" Content="Rearrange" Command="{Binding RearrangeCommand}" ToolTip.Tip="Another layout of the same photos" />
+            <TextBlock x:Name="VariantLabel" Text="{Binding VariantText}" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="SaveCollageButton" Classes="accent" Content="Save…" Command="{Binding SaveCommand}" ToolTip.Tip="Save the collage as a JPEG, drawn from the originals" />
+            <Button Content="Close" Command="{Binding CloseCommand}" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsSaving}">
+            <ProgressBar IsIndeterminate="True" Width="60" MinWidth="60" Height="4" VerticalAlignment="Center" />
+          </StackPanel>
+          <TextBlock x:Name="CollageState" Text="{Binding State}" FontSize="12" TextWrapping="Wrap" Classes.error="{Binding IsError}" />
+          <Button Classes="link" Content="Show in folder" Command="{Binding RevealCommand}" IsVisible="{Binding SavedPath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</UserControl>

@@ -36,6 +36,7 @@ public sealed class LibraryHost : IAsyncDisposable
         Develop = Get<Core.Services.Develop.DevelopService>();
         Edits = Get<EditService>();
         Recipes = Get<RecipeService>();
+        Looks = Get<Core.Services.Develop.LookService>();
         Exports = Get<Core.Services.Develop.ExportService>();
         Faces = Get<Core.Services.Faces.FaceService>();
         FaceModels = Get<Core.Services.Faces.FaceModels>();
@@ -44,12 +45,15 @@ public sealed class LibraryHost : IAsyncDisposable
         FaceCrops = Get<Core.Services.Faces.FaceCrops>();
         Seams = Get<SeamService>();
         Ffmpeg = Get<Ffmpeg>();
+        Collages = Get<CollageService>();
         Loader = new ThumbnailLoader(Thumbnails, Items);
     }
 
     public ItemRepository Items { get; }
     /// <summary>ffmpeg, which the slideshow plays videos with.</summary>
     public Ffmpeg Ffmpeg { get; }
+    /// <summary>Lays out and draws collages of up to nine photos.</summary>
+    public CollageService Collages { get; }
     public AlbumService Albums { get; }
     public ThumbnailService Thumbnails { get; }
     public MetadataService Metadata { get; }
@@ -66,6 +70,8 @@ public sealed class LibraryHost : IAsyncDisposable
     public Core.Services.Develop.DevelopService Develop { get; }
     public EditService Edits { get; }
     public RecipeService Recipes { get; }
+    /// <summary>Film looks made from a sample photo, for the editor.</summary>
+    public Core.Services.Develop.LookService Looks { get; }
     /// <summary>JPEG exports, one at a time in the background (started with the other services).</summary>
     public Core.Services.Develop.ExportService Exports { get; }
     /// <summary>Finding faces in the background (started with the other services), its model packs and its tables.</summary>

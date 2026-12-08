@@ -156,6 +156,28 @@ public sealed class DevelopService
     }
 
     /// <summary>
+    /// Tiles of the picture as cropped and straightened by <paramref name="crop"/> (<see cref="DetailTiles"/>), as one
+    /// batch for the editor's 100% view. Tiles outside the picture are left out; those on its right and bottom edges
+    /// are cut short.
+    /// </summary>
+    public async Task<byte[]> GetTilesAsync(Asset asset, int rotation, double squeeze, CropSettings? crop, IReadOnlyCollection<(int Col, int Row)> tiles, CancellationToken ct = default)
+    {
+        DevelopHeader header;
+        await using (var fs = File.OpenRead(await FullFileAsync(asset, rotation, squeeze, ct))) (header, _) = DevelopFile.ReadHeader(fs);
+        var (w, h) = crop is null || crop.IsIdentity ? (header.FullWidth, header.FullHeight) : Geometry.Size(crop.Clamped(), header.FullWidth, header.FullHeight);
+        var parts = new List<(int, int, byte[])>();
+        foreach (var (col, row) in tiles.Distinct())
+        {
+            int x = col * DetailTiles.TileSize, y = row * DetailTiles.TileSize;
+            if (col < 0 || row < 0 || x >= w || y >= h) continue;
+            parts.Add((col, row, await GetCropAsync(asset, rotation, x, y, Math.Min(DetailTiles.TileSize, w - x), Math.Min(DetailTiles.TileSize, h - y), squeeze, crop, ct)));
+        }
+        using var ms = new MemoryStream();
+        DetailTiles.WriteBatch(ms, parts);
+        return ms.ToArray();
+    }
+
+    /// <summary>
     /// A region of the picture as cropped and straightened by <paramref name="crop"/>, in full-resolution pixels (for the
     /// editor's 100% view of a cropped photo). Flow: read the source part of the upright picture -> rotate -> cut.
     /// </summary>

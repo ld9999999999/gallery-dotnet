@@ -27,6 +27,8 @@ public sealed class DesktopSettings
     public ExportPreferences Export { get; set; } = new();
     /// <summary>The slideshow's options, as last chosen.</summary>
     public SlideshowOptions Slideshow { get; set; } = new();
+    /// <summary>The collage maker's options, as last chosen.</summary>
+    public CollageOptions Collage { get; set; } = new();
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
@@ -55,6 +57,7 @@ public sealed class DesktopSettings
         var copy = (DesktopSettings)MemberwiseClone();
         copy.Export = Export.Clone();
         copy.Slideshow = Slideshow.Clone();
+        copy.Collage = Collage.Clone();
         return copy;
     }
 
@@ -81,6 +84,25 @@ public sealed class SlideshowOptions
     public bool FullScreen { get; set; } = true;
 
     public SlideshowOptions Clone() => (SlideshowOptions)MemberwiseClone();
+}
+
+/// <summary>The collage maker's options, as in the web gallery: the width, spacing and borders, and where it was last saved.</summary>
+public sealed class CollageOptions
+{
+    /// <summary>The picture's width in pixels; its height follows from the layout.</summary>
+    public int Width { get; set; } = 3000;
+    /// <summary>Space between the photos and around the edge, of <see cref="Gap"/> pixels in <see cref="Background"/>.</summary>
+    public bool Spaced { get; set; } = true;
+    public int Gap { get; set; } = 20;
+    public string Background { get; set; } = "#ffffff";
+    /// <summary>A frame of <see cref="Border"/> pixels in <see cref="BorderColour"/> around each photo.</summary>
+    public bool Bordered { get; set; }
+    public int Border { get; set; } = 12;
+    public string BorderColour { get; set; } = "#ffffff";
+    /// <summary>The folder the last collage was saved in.</summary>
+    public string? Folder { get; set; }
+
+    public CollageOptions Clone() => (CollageOptions)MemberwiseClone();
 }
 
 /// <summary>The last export options from the editor's export panel.</summary>

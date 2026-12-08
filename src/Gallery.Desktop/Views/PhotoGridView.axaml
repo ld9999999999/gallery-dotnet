@@ -52,6 +52,12 @@
                                 ToolTip.Tip="Edited in the photo editor">
                           <v:Icon Data="{StaticResource IconEdit}" Width="12" Height="12" Foreground="White" />
                         </Border>
+                        <!-- Selected: a frame and a tick -->
+                        <Border Classes="selected" IsVisible="{Binding IsSelected}">
+                          <Border Classes="tick">
+                            <TextBlock Text="✓" />
+                          </Border>
+                        </Border>
                       </Panel>
                     </Button>
                   </DataTemplate>
@@ -64,5 +70,16 @@
     </ScrollViewer>
     <TextBlock IsVisible="{Binding IsEmpty}" Text="Nothing here." Classes="muted" FontSize="15"
                HorizontalAlignment="Center" VerticalAlignment="Center" />
+
+    <!-- The selection bar, while selecting: ⌘/Ctrl-click or the Collage… button starts it -->
+    <Border x:Name="SelectionBar" Classes="selbar" IsVisible="{Binding IsSelecting}">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <TextBlock x:Name="SelectionCount" Text="{Binding SelectionText}" VerticalAlignment="Center" Margin="4,0,10,0" Foreground="White" />
+        <Button x:Name="SelectionCollage" Classes="bar accent" Content="Collage…" Command="{Binding CollageCommand}"
+                IsEnabled="{Binding HasSelection}" ToolTip.Tip="Put up to 9 selected photos, whole, in one picture" />
+        <Button Classes="bar" Content="Clear" Command="{Binding ClearSelectionCommand}" IsEnabled="{Binding HasSelection}" />
+        <Button Classes="bar" Content="Done" Command="{Binding StopSelectingCommand}" ToolTip.Tip="Stop selecting (Esc)" />
+      </StackPanel>
+    </Border>
   </Panel>
 </UserControl>

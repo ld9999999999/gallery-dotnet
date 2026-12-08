@@ -8,4 +8,8 @@
     </Project>
     <Project Path="src/Gallery.Web/Gallery.Web.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Gallery.Desktop.Tests/Gallery.Desktop.Tests.csproj" />
+    <Project Path="tests/Gallery.Tests/Gallery.Tests.csproj" />
+  </Folder>
 </Solution>
